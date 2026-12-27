@@ -1003,18 +1003,26 @@ function physics(h,throttle,brake,turn,hand=false){
   const speed2=forward*forward+side*side;
   // Use rack angle, never a yaw command. The tyre friction circle limits turn rate.
   previousPose.x=b.x;previousPose.z=b.z;previousPose.yaw=b.yaw;
-  const roadGrip=clamp(b.grip/.56,.28,1.15);
-  const mechanical=(8+31/(1+(Math.abs(forward)/(14*Math.sqrt(roadGrip)))**2.35))*Math.PI/180;
+  // A rolling tyre needs L/R = tan(rack). At speed, v²/R is limited by
+  // grip. Include the front slip needed to develop cornering force.
+  const lock=44*Math.PI/180, pace=Math.abs(forward);
   const v2=Math.max(1,forward*forward);
-  const cornerLimit=Math.atan(wheelbase*b.grip*9.81*1.35/v2)+b.grip*0.006;
-  // While sliding, allow additional lock in the direction of countersteer.
+  const cornerLimit=Math.atan(wheelbase*b.grip*9.81*(1.04+.43*fade(5.5,10,pace))/v2)+b.grip*0.008;
   const counter=turn*b.drift>0?Math.max(0,Math.abs(b.drift)-.07)*.64:0;
-  const limit=mix(mechanical,Math.min(mechanical,cornerLimit+counter),fade(11,17.5,Math.abs(forward)));
-  const response=turn===0?.084:.064;
-  b.input=turn;b.target=turn*limit;
+  // Blend out full lock as the tyres reach the lateral force limit.
+  const limit=mix(lock,Math.min(lock,cornerLimit+counter),fade(2.5,5.5,pace));
+  const range=Math.max(limit,.44*(1-fade(12,18,pace)));
+  const requested=Math.min(limit,Math.abs(turn)*range);
+  const response=turn===0?.084:.055;
+  // Follow the front contact's rolling direction as the chassis starts to turn.
+  // Over-locking at turn-in scrubs speed without generating more lateral force.
+  const rollingAngle=Math.atan2(Math.sign(forward)*(side+b.rate*wheelbase*.5),Math.max(1,pace));
+  const bite=Math.max(0,Math.sign(turn)*rollingAngle)+0.24*Math.sqrt(b.grip);
+  const tracking=fade(.8,2.3,pace)*(1-fade(8,13,pace));
+  b.input=turn;b.target=Math.sign(turn)*mix(requested,Math.min(bite,requested),tracking);
   b.rack+=(b.target-b.rack)*(-Math.expm1(-h/response));
   if(turn===0&&Math.abs(b.rack)<.00035)b.rack=0;
-  steer=b.rack/(39*Math.PI/180);
+  steer=b.rack/lock;
   b.forward=forward;b.side=side;
   const torque=transmission(b,h,throttle,brake,hand,forward);
   b.impact*=Math.exp(-h*22);
@@ -1059,10 +1067,12 @@ function physics(h,throttle,brake,turn,hand=false){
     const slipSpeed=Math.max(2,Math.abs(along));
     const longitudinal=(omega*radius-along)/(h*radius*radius/wheelI+slipSpeed/64000);
     w.slip=Math.atan2(cross,slipSpeed);w.mu=mu;w.load=load;
-    const stiffness=(rearWheel?66200:49500)*Math.sqrt(Math.max(.1,load/4390));
+    // Strong initial bite at parking speeds, with more rear reserve at speed.
+    const stiffness=mix(rearWheel?83000:95000,rearWheel?76000:54000,fade(3,9,pace))
+      *Math.sqrt(Math.max(.1,load/4390));
     // Locked wheels oppose the velocity at the contact. A rolling tyre builds
     // lateral force from its slip angle, sharing the same friction circle.
-    const lateralForce=-grip*(1-(rearWheel?.07:.16)*fade(.12,.52,Math.abs(w.slip)))*Math.tanh(stiffness*w.slip/grip);
+    const lateralForce=-grip*(1-(rearWheel?.07:.09)*fade(.12,.52,Math.abs(w.slip)))*Math.tanh(stiffness*w.slip/grip);
     const available=grip*Math.sqrt(Math.max(0,1-(lateralForce/grip)**2));
     const budget=Math.max((b.service>.1?.46:.25)*grip,available);
     const demand=clamp(longitudinal,-budget,budget);
