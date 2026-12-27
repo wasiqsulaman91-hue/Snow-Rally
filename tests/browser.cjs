@@ -35,11 +35,17 @@ await wait(1750);await shot('menu');await press('w');assert.equal(await speed(),
 assert.equal(await audio(),null);await p.click('#dry');await wait(700);await shot('asphalt');
 await p.click('#play');await wait(1250);const idle=await audio();assert(idle.peak>0);console.log('idle',idle);
 await press('F3');await p.keyboard.down('w');
-await p.waitForFunction(()=>+document.querySelector('#speed').innerText>=130,null,{timeout:22000});
-await wait(550);console.log('asphalt',await read());const rev=await audio();console.log('under power',rev);assert(rev.hz>idle.hz*2&&rev.peak>0);assert.match(await read(),/7\.\d+ m 7[45]/);
+await p.waitForFunction(()=>+document.querySelector('#speed').innerText>=102,null,{timeout:22000});
+// Both crossings should show an intermediate FOV before settling at 75 degrees.
+async function expectSlowExtension(){
+  await wait(650);
+  assert.match(await read(),/Camera +[67]\.\d+ m (6[7-9]|7[0-3])\./);
+  await wait(2050);
+}
+await expectSlowExtension();console.log('asphalt',await read());const rev=await audio();console.log('under power',rev);assert(rev.hz>idle.hz*2&&rev.peak>0);assert.match(await read(),/7\.\d+ m 7[45]/);
 await press('F3');await shot('highway');await press('F3');
 await p.keyboard.down('Space');await wait(730);console.log('lock',await read());assert.match(await read(),/Handbrake +ON/);assert.match(await read(),/6\.\d+ m 6[56]/);
-await p.keyboard.up('Space');await wait(750);assert.match(await read(),/7\.\d+ m 7[45]/);
+await p.keyboard.up('Space');await expectSlowExtension();assert.match(await read(),/7\.\d+ m 7[45]/);
 await p.keyboard.up('w');await p.keyboard.down('s');
 await p.waitForFunction(()=>+document.querySelector('#speed').innerText<90);await p.keyboard.up('s');await wait(740);assert.match(await read(),/6\.\d+ m 6[56]/);
 await press('Escape');await wait(300);const paused=await speed();await wait(500);assert.equal(paused,await speed());
