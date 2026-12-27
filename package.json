@@ -1,0 +1,10 @@
+{
+  "name": "snow-rally",
+  "private": true,
+  "scripts": {
+    "test": "node tests/physics.cjs"
+  },
+  "devDependencies": {
+    "three": "0.185.0"
+  }
+}

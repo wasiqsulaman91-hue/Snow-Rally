@@ -1,0 +1,53 @@
+const fs=require('fs'),T=require('three'),assert=require('node:assert/strict');
+const html=fs.readFileSync(require('path').join(__dirname,'../flat-race/index.html'),'utf8').replaceAll('\r','');
+const code=html.slice(html.indexOf('const mass='),html.indexOf('function suspension('));
+// Execute the game solver on a level test pad without a browser, obstacles or a spline.
+// Only the track projection and surface inputs are replaced by test fixtures.
+assert(code.includes('function physics('));
+const prefix=`
+const V=T.Vector3,tau=2*Math.PI;
+const length=5000,scene={visible:true},trees=[],dense=[],loose=[],rocks=[],sunTrees={},woods={},born=new Float32Array(1);
+const U={lakeOn:{value:0},gloss:{value:1},powder:{value:1},press:{value:0}},snowEnabled={value:0};
+const mix=T.MathUtils.lerp,fade=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
+let distance=0,speed=0,steer=0,offset=0,shadowDirty,historyValid,ice=0,wet=0;
+const wheels=[-1,1].flatMap(side=>[-1.34,1.34].map(z=>({side,z})));
+function frame(){return {p:new V(),f:new V(0,0,-1)}}
+function lakeWeight(){return 0}function icePatch(){return ice}function waterAt(){return wet}
+function clearTracks(){}function clearWater(){}
+`;
+const test=`
+function init(v=0){
+  resetVehicle();ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
+  for(const w of wheels)w.omega=v/radius;
+}
+function go(t,g=0,b=0,r=0){
+  for(let i=0;i<Math.round(t/tick);i++)physics(tick,g,b,r);
+  assert(Number.isFinite(vehicle.yaw+vehicle.rate+speed));
+}
+const report=(label,...args)=>console.log(label,...args.map(x=>+x.toFixed(5)));
+init();go(2,0,0,-1);assert.equal(speed,0);assert.equal(vehicle.yaw,0);assert(vehicle.rack<-.65);report('max left',vehicle.rack*180/Math.PI);
+go(2,0,0,1);assert(vehicle.rack>.65);report('max right',vehicle.rack*180/Math.PI);
+for(const v of [3,12,30]){init(v);go(.1,0,0,1);report('after 100ms v='+v,vehicle.rack*180/Math.PI,vehicle.rate)}
+init(3);go(.65,0,0,1);let measured=-vehicle.vz*Math.cos(vehicle.yaw)+vehicle.vx*Math.sin(vehicle.yaw);measured/=vehicle.rate;
+report('sharp radius measured / geometric',measured,wheelbase/Math.tan(vehicle.rack));
+assert(vehicle.rate>0&&wheels[2].angle>wheels[0].angle);assert(Math.abs(measured*Math.tan(vehicle.rack)/wheelbase-1)<.04);go(.5);assert(Math.abs(vehicle.rack)<.01);report('rack release degrees',vehicle.rack*180/Math.PI);
+init(-3);go(.55,0,0,1);report('reverse yaw',vehicle.rate);assert(vehicle.rate<0);
+init(13);go(2,0,0,.14);assert(vehicle.yaw>.25&&vehicle.yaw<1);report('medium turn speed yaw',speed,vehicle.yaw);
+init(30);go(.34,0,0,.36);go(.34,0,0,-.36);go(.86);assert(vehicle.x>1&&Math.abs(vehicle.yaw)<.1);report('lane change x yaw speed',vehicle.x,vehicle.yaw,speed);
+init(8);go(.55,1,0,.22);assert(speed>8&&vehicle.rate>0);report('accelerating corner',speed,vehicle.rate);go(.45,0,2,.22);assert(speed<10&&vehicle.rate>0);report('braking corner',speed,vehicle.rate);
+let lastSpeed=0;
+for(const type of ['asphalt','snow','wet','ice']){
+ init(12);if(type==='ice')ice=1;if(type==='wet')wet=.065;if(type==='asphalt')U.powder.value=0;
+ go(.6,0,2,0);assert(speed>lastSpeed);lastSpeed=speed;report(type+' speed after braking',speed);
+}
+let expected;
+for(const fps of [30,60,120,144]){
+ init(8);let n=0,acc=0;
+ for(let i=0;i<fps*3;i++){acc+=1/fps;while(acc+1e-10>=tick){physics(tick,n<120?1:0,0,n<150?.17:0);acc-=tick;n++}}
+ const pose=[n,vehicle.x,vehicle.z,vehicle.yaw];
+ assert.equal(n,360);if(expected)assert.deepEqual(pose,expected);expected=pose;
+ report('fps '+fps,n,vehicle.x,vehicle.z,vehicle.yaw);
+}
+init(52);obstacle(0,-10,.28,scene);go(.45);report('52m/s impact',vehicle.z,speed);assert(vehicle.z>-8&&speed<.05);
+`;
+new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
