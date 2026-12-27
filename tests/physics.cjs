@@ -10,7 +10,7 @@ const length=5000,scene={visible:true},trees=[],dense=[],loose=[],rocks=[],sunTr
 const U={lakeOn:{value:0},gloss:{value:1},powder:{value:1},press:{value:0}},snowEnabled={value:0};
 const mix=T.MathUtils.lerp,fade=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
 let distance=0,speed=0,steer=0,offset=0,shadowDirty,historyValid,ice=0,wet=0;
-const wheels=[-1,1].flatMap(side=>[-1.34,1.34].map(z=>({side,z})));
+const wheels=[-1,1].flatMap(side=>[-1.36,1.36].map(z=>({side,z})));
 function frame(){return {p:new V(),f:new V(0,0,-1)}}
 function lakeWeight(){return 0}function icePatch(){return ice}function waterAt(){return wet}
 function clearTracks(){}function clearWater(){}
@@ -20,8 +20,8 @@ function init(v=0){
   resetVehicle();ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
   for(const w of wheels)w.omega=v/radius;
 }
-function go(t,g=0,b=0,r=0){
-  for(let i=0;i<Math.round(t/tick);i++)physics(tick,g,b,r);
+function go(t,g=0,b=0,r=0,hand=false){
+  for(let i=0;i<Math.round(t/tick);i++)physics(tick,g,b,r,hand);
   assert(Number.isFinite(vehicle.yaw+vehicle.rate+speed));
 }
 const report=(label,...args)=>console.log(label,...args.map(x=>+x.toFixed(5)));
@@ -48,6 +48,14 @@ for(const fps of [30,60,120,144]){
  assert.equal(n,360);if(expected)assert.deepEqual(pose,expected);expected=pose;
  report('fps '+fps,n,vehicle.x,vehicle.z,vehicle.yaw);
 }
+for(const surface of [0,1]){
+ init();U.powder.value=surface;let hundred=0,peak=0;
+ for(let i=1;i<=120*60;i++){physics(tick,1,0,0);if(!hundred&&speed>=100/3.6){hundred=i*tick;report('to100',surface,hundred,distance)}peak=Math.max(peak,speed)}
+ assert(surface?hundred>7:hundred>=5&&hundred<=7);assert(peak*3.6>230&&peak*3.6<245);
+ report('max',peak*3.6,vehicle.rpm,vehicle.gear)
+}
+for(const dir of [-1,1]){init(8);go(.4,0,0,dir);go(2);assert(vehicle.yaw*dir>.18&&Math.abs(vehicle.rate)<1e-4&&vehicle.rack===0&&Math.abs(vehicle.side)<.001);report('release yaw/rate/side/rack',vehicle.yaw,vehicle.rate,vehicle.side,vehicle.rack)}
+init(14);go(.3,1,0,.42);go(.42,0,0,.44,true);assert(Math.abs(vehicle.drift)>.18&&Math.abs(wheels[1].omega)<.2&&wheels[0].omega>10);report('slide',vehicle.drift*57.3,vehicle.rate,speed);go(.78,0,0,-1);report('counter',vehicle.drift*57.3,vehicle.rate,speed);go(2);assert(Math.abs(vehicle.drift)<.01&&Math.abs(vehicle.rate)<.01&&speed>7);report('settled',vehicle.drift*57.3,vehicle.rate,speed)
 init(52);obstacle(0,-10,.28,scene);go(.45);report('52m/s impact',vehicle.z,speed);assert(vehicle.z>-8&&speed<.05);
 `;
 new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
