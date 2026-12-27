@@ -930,7 +930,7 @@ function nearby(x,z,visit){
 function resetVehicle(){
   const {p,f}=frame(0);
   Object.assign(vehicle,{x:p.x,z:p.z,vx:0,vz:0,yaw:Math.atan2(f.x,-f.z),rate:0,
-    rack:0,input:0,target:0,ax:0,ay:0,forward:0,side:0,reverse:false,stopTime:0,gear:1,gas:0,pedal:0,service:0,hand:false,lock:0,shift:0,cooldown:0,shifts:0,rpm:820,torque:0,drift:0,impact:0,grip:.68});
+    rack:0,input:0,target:0,ax:0,ay:0,forward:0,side:0,reverse:false,brakeDown:false,allowReverse:false,stopTime:0,braking:false,abs:false,brakeTorque:0,brakeForce:0,stopDistance:0,gear:1,gas:0,pedal:0,service:0,hand:false,lock:0,shift:0,cooldown:0,shifts:0,rpm:820,torque:0,drift:0,impact:0,grip:.68});
   Object.assign(previousPose,vehicle);
   camYaw=vehicle.yaw;camHeight=0;accumulator=0;
   distance=speed=offset=steer=0;
@@ -967,13 +967,21 @@ function engineMap(rpm){
   return 0;
 }
 function transmission(b,h,gas,brake,hand,forward){
-  if(!brake||gas||brake===2){b.stopTime=0;b.reverse=false}
-  else if(Math.abs(forward)<.22&&speed<.45){b.stopTime+=h;if(b.stopTime>.46)b.reverse=true}
-  const stopping=!!((brake&&!b.reverse)||(gas&&forward<-.3));
+  // A press that began while rolling is always a stop, even after coming to rest.
+  if(!brake||gas||brake===2){b.allowReverse=false;b.stopTime=0;b.reverse=false}
+  else if(!b.brakeDown)b.allowReverse=speed<.035;
+  if(b.allowReverse&&!b.reverse){
+    b.stopTime+=h;
+    if(b.stopTime>=.46)b.reverse=true;
+  }
+  b.brakeDown=!!brake;
+  const stopping=!!((brake&&!b.reverse)||(gas&&forward<-.035));
+  if(stopping&&!b.braking)b.stopDistance=0;
+  b.braking=stopping;b.brakeTorque=b.brakeForce=0;b.abs=false;
   b.pedal=gas;b.hand=hand;
   b.lock=T.MathUtils.damp(b.lock,Number(hand),hand?20:6.5,h);
-  b.gas=T.MathUtils.damp(b.gas,stopping?0:b.reverse?.48:gas,gas?12:17,h);
-  b.service=T.MathUtils.damp(b.service,+stopping,stopping?16:24,h);
+  b.gas=stopping?0:T.MathUtils.damp(b.gas,b.reverse?.48:gas,gas?12:17,h);
+  b.service=stopping?T.MathUtils.damp(b.service,1,16,h):0;
   const axle=.5*Math.abs(wheels[1].omega+wheels[3].omega);
   const shaft=axle*finalDrive*30/Math.PI;
   b.shift=Math.max(0,b.shift-h);b.cooldown=Math.max(0,b.cooldown-h);
@@ -995,7 +1003,7 @@ function transmission(b,h,gas,brake,hand,forward){
   b.torque=engineMap(b.rpm)*b.gas*governor*(1-fade(7330,7500,b.rpm));
   const tractionControl=1-.96*fade(0.014,0.078,Math.max(Math.abs(wheels[1].slip),Math.abs(wheels[3].slip)))*(1-b.lock);
   const wheelTorque=tractionControl*b.torque*ratio*finalDrive*.93*transfer;
-  return wheelTorque-Math.sign(forward)*engineBrake*Math.abs(ratio)*finalDrive*.87;
+  return stopping?0:wheelTorque-Math.sign(forward)*engineBrake*Math.abs(ratio)*finalDrive*.87;
 }
 function physics(h,throttle,brake,turn,hand=false){
   const b=vehicle,sn=Math.sin(b.yaw),cs=Math.cos(b.yaw);
@@ -1013,13 +1021,27 @@ function physics(h,throttle,brake,turn,hand=false){
   const limit=mix(lock,Math.min(lock,cornerLimit+counter),fade(2.5,5.5,pace));
   const range=Math.max(limit,.44*(1-fade(12,18,pace)));
   const requested=Math.min(limit,Math.abs(turn)*range);
-  const response=turn===0?.084:.055;
+  const response=turn===0?.084:mix(.055,.035,fade(15,22,pace));
   // Follow the front contact's rolling direction as the chassis starts to turn.
   // Over-locking at turn-in scrubs speed without generating more lateral force.
   const rollingAngle=Math.atan2(Math.sign(forward)*(side+b.rate*wheelbase*.5),Math.max(1,pace));
   const bite=Math.max(0,Math.sign(turn)*rollingAngle)+0.24*Math.sqrt(b.grip);
   const tracking=fade(.8,2.3,pace)*(1-fade(8,13,pace));
-  b.input=turn;b.target=Math.sign(turn)*mix(requested,Math.min(bite,requested),tracking);
+  const low=Math.sign(turn)*mix(requested,Math.min(bite,requested),tracking);
+  const fast=fade(15,22,pace);
+  // At speed use a single rack command. Feed forward the rolling angle for
+  // the requested lateral acceleration, then correct only through front steer.
+  const command=(18-8*fade(27,39,pace)-4*fade(39,50,pace))*Math.PI/180;
+  const g=Math.max(.15,b.grip)*9.81;
+  const usage=b.rate*forward*Math.sign(turn)/g;
+  // Keep some rear grip in reserve for recovery out of long slippery bends.
+  const rearSlip=Math.abs((wheels[1].slip+wheels[3].slip)*.5);
+  const reserve=(.11+.12*(1-fade(.16,.5,b.grip)))*(1-fade(.5,1,b.grip))
+    *fade(.024,.066,rearSlip/Math.max(.15,b.grip));
+  const desired=(.95-.19*fade(48,66,pace)-reserve-.15*b.service)*Math.abs(turn);
+  const feed=Math.atan(wheelbase*desired*g/v2)+desired*b.grip*0.022;
+  const high=Math.sign(turn)*clamp(feed+(desired-usage)*b.grip*0.125+counter,0,command*Math.abs(turn));
+  b.input=turn;b.target=mix(low,high,fast);
   b.rack+=(b.target-b.rack)*(-Math.expm1(-h/response));
   if(turn===0&&Math.abs(b.rack)<.00035)b.rack=0;
   steer=b.rack/lock;
@@ -1061,20 +1083,34 @@ function physics(h,throttle,brake,turn,hand=false){
     // Implicit longitudinal slip balances hub torque and wheel inertia.
     const rearWheel=front<0;
     const park=rearWheel?b.lock:0;
-    const brakeTorque=b.service*(rearWheel?1320:2110)+park*3250;
-    let omega=w.omega+(rearWheel?torque*.5:0)*h/wheelI;
-    omega-=clamp(omega,-brakeTorque*h/wheelI,brakeTorque*h/wheelI);
+    // Nominal 65:35 service split. ABS limits pressure per contact, leaving
+    // lateral grip for steering. The mechanical rear handbrake bypasses it.
+    const demandNm=b.service*mass*9.81*.84*(rearWheel?.35:.65)*radius*.5;
     const slipSpeed=Math.max(2,Math.abs(along));
+    const slip=Math.atan2(cross,slipSpeed);
+    const cornering=fade(.01,.13,Math.abs(slip)/Math.max(.15,mu));
+    const absLimit=grip*radius*(.74+.15*fade(.5,1,mu))*(1-.24*cornering);
+    const feedback=1-.6*fade(.095,.14,Math.abs(w.spinSlip))*fade(1,4,Math.abs(along));
+    const regulated=Math.min(demandNm,absLimit*feedback);
+    // Limit service impulse to the contact momentum left in this step.
+    const serviceNm=Math.min(regulated,Math.abs(along)*(mass*radius*.25+wheelI/radius)/h);
+    if(regulated<demandNm-.1&&Math.abs(along)>1&&park<.1)b.abs=true;
+    const handTorque=park*3250;
+    let omega=w.omega+(rearWheel?torque*.5:0)*h/wheelI;
+    omega-=clamp(omega,-handTorque*h/wheelI,handTorque*h/wheelI);
+    // Solve the caliper and road reaction together, including at walking pace.
+    omega-=Math.sign(along)*serviceNm*h/wheelI;
     const longitudinal=(omega*radius-along)/(h*radius*radius/wheelI+slipSpeed/64000);
-    w.slip=Math.atan2(cross,slipSpeed);w.mu=mu;w.load=load;
+    w.slip=slip;w.mu=mu;w.load=load;
     // Strong initial bite at parking speeds, with more rear reserve at speed.
-    const stiffness=mix(rearWheel?83000:95000,rearWheel?76000:54000,fade(3,9,pace))
+    const running=mix(rearWheel?76000:54000,rearWheel?105000:74000,fast);
+    const stiffness=mix(rearWheel?83000:95000,running,fade(3,9,pace))
       *Math.sqrt(Math.max(.1,load/4390));
     // Locked wheels oppose the velocity at the contact. A rolling tyre builds
     // lateral force from its slip angle, sharing the same friction circle.
     const lateralForce=-grip*(1-(rearWheel?.07:.09)*fade(.12,.52,Math.abs(w.slip)))*Math.tanh(stiffness*w.slip/grip);
     const available=grip*Math.sqrt(Math.max(0,1-(lateralForce/grip)**2));
-    const budget=Math.max((b.service>.1?.46:.25)*grip,available);
+    const budget=Math.max((b.braking?.68:.25)*grip,available);
     const demand=clamp(longitudinal,-budget,budget);
     const sliding=park*fade(.8,3.5,Math.abs(along));
     const slidingSpeed=Math.max(.2,Math.hypot(along,cross));
@@ -1082,6 +1118,10 @@ function physics(h,throttle,brake,turn,hand=false){
     const lat=mix(lateralForce,-.82*grip*cross/slidingSpeed,sliding);
     const scale=Math.min(1,grip/Math.max(.001,Math.hypot(long,lat)));
     const traction=long*scale,corner=lat*scale;
+    if(b.braking){
+      b.brakeTorque+=serviceNm;
+      b.brakeForce+=Math.max(0,-traction*Math.sign(along));
+    }
     const rolling=clamp(omega-traction*radius*h/wheelI,(along-slipSpeed*.14)/radius,(along+slipSpeed*.14)/radius);
     w.omega=rolling*(1-park);
     w.spinSlip=(w.omega*radius-along)/slipSpeed;
@@ -1129,6 +1169,7 @@ function physics(h,throttle,brake,turn,hand=false){
   if(b.gas<.01&&Math.hypot(b.vx,b.vz)<.035&&Math.abs(b.rate)<.04){
     b.vx=b.vz=b.rate=0;for(const w of wheels)w.omega=0;
   }
+  if(b.braking)b.stopDistance+=Math.hypot(b.vx,b.vz)*h;
   b.x+=b.vx*h;b.z+=b.vz*h;b.yaw+=b.rate*h;
   speed=Math.hypot(b.vx,b.vz);
   b.forward=b.vx*Math.sin(b.yaw)-b.vz*Math.cos(b.yaw);
@@ -1911,6 +1952,13 @@ function inspectDrive(dt){
     'Engine     '+Math.round(b.rpm)+' rpm  '+(b.reverse?'R':'D'+b.gear),
     'Torque     '+Math.round(b.torque)+' Nm',
     'Gas/brake  '+Math.round(b.gas*100)+' / '+Math.round(b.service*100)+'%',
+    'Brake key  '+(b.brakeDown?'ON':'off')+'  ABS '+(b.abs?'ON':'off'),
+    'Brake Nm   '+Math.round(b.brakeTorque),
+    'Brake N    '+Math.round(b.brakeForce),
+    'Stop path  '+b.stopDistance.toFixed(2)+' m',
+    'Accel long '+b.ax.toFixed(2)+' m/s²',
+    'Accel lat  '+b.ay.toFixed(2)+' m/s²',
+    'Grip limit '+Math.round(wheels.reduce((sum,w)=>sum+(w.mu||0)*(w.load||0),0))+' N',
     'Handbrake  '+(b.hand?'ON':'off'),
     'Camera     '+armLength.toFixed(2)+' m '+camera.fov.toFixed(1)+'°',
     'Drift      '+(b.drift*deg).toFixed(2)+'°',
@@ -2150,8 +2198,8 @@ renderer.setAnimationLoop(now=>{
     light.target.position.x=light.position.x*1.22-vehicle.rack*2.2;
     light.target.position.y=.025+body.rotation.x*7;
   }
-  stopPool.intensity=(brake&&!vehicle.reverse?3.7:.45)*(nightMode.value?1:.44);
-  rear.emissiveIntensity=(nightMode.value?3.8:1.5)*(brake&&!vehicle.reverse?2.8:1);
+  stopPool.intensity=(vehicle.braking?3.7:.45)*(nightMode.value?1:.44);
+  rear.emissiveIntensity=(nightMode.value?3.8:1.5)*(vehicle.braking?2.8:1);
   // The camera follows the interpolated chassis, independently of the rack.
   camYaw=T.MathUtils.damp(camYaw,-car.rotation.y,19,dt);
   camHeight=T.MathUtils.damp(camHeight,car.position.y,7,dt);
