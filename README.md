@@ -1,6 +1,8 @@
 # Snow Rally
 
-Open [flat-race/index.html](flat-race/index.html) in a current WebGL 2 browser with an internet connection. No build step is needed to drive. The first bend goes left. Start steering before the first puddle and lift the throttle on the approach to tighter corners.
+Open [flat-race/index.html](flat-race/index.html) in a current WebGL 2 browser with an internet connection. No build step is needed to drive. Select a road, time and quality preset, then press **PLAY**. Escape pauses the run. Resume, restart or return to the main menu from there. Changing the graphics preset reloads the page.
+
+The 1.95 km circuit starts with roughly 440 m of open road before a sweeping left. Brake early on snow. The technical return has a pair of hairpins. The heading-up map draws the course from the terrain spline, highlights the next stretch in amber and divides each lap into eight equal sectors. The cyan lines mark sector boundaries. The white line at the car shows travel direction. The last sector wraps back to the start.
 
 | Key | Action |
 | --- | --- |
@@ -9,17 +11,20 @@ Open [flat-race/index.html](flat-race/index.html) in a current WebGL 2 browser w
 | Space | Rear handbrake and close camera override |
 | S or ↓ | Brake, then hold at a stop to reverse |
 | R | Reset the vehicle and clear tire marks |
+| Escape | Pause or resume |
 | F3 | Toggle drivetrain, steering, slip, camera and rendering data |
 
-Click the game or press a driving key to start audio. Open **Effects & audio** for mute and master, engine and environment levels. The chase camera moves from about 6.1 m and 65° to 7.8 m and 75° above 100 km/h. Obstructions shorten the boom. Space overrides the wide view. To initiate a slide, briefly pull the handbrake while turning at speed, release it, then countersteer and ease back onto the throttle.
+Audio starts on Play. Open **Effects & audio** for mute and master, engine and environment levels. The chase camera moves from about 6.1 m and 65° to 7.8 m and 75° above 100 km/h. Obstructions shorten the boom. Space overrides the wide view. To initiate a slide, briefly pull the handbrake while turning at speed, release it, then countersteer and ease back onto the throttle.
 
-The time selector changes the light over one course. Graphics presets reload the page. Auto adjusts resolution. Low favors frame rate on integrated graphics. Medium uses more detailed trees and higher resolution. High adds ambient occlusion, headlight shadow maps and local screen-space reflections. Ultra also increases terrain sampling, shadow resolution and particle capacity.
+The time selector changes the light over one course. Auto adjusts resolution. Low favors frame rate on integrated graphics. Medium uses more detailed trees and higher resolution. High adds ambient occlusion, headlight shadow maps and local screen-space reflections. Ultra also increases terrain sampling, shadow resolution and particle capacity.
 
 ## Driving model
 
-The 1,790 kg car has a 2.72 m wheelbase and 1.59 m track. A fixed 120 Hz loop integrates planar momentum and yaw. Wheel torque, brake torque, tire slip, steering geometry, tire load and the available grip determine forces. The front wheels use Ackermann geometry. The rack limit falls continuously from 39° toward 8° with speed. Turn-in and return time constants are 87 ms and 102 ms. The visuals interpolate completed physics poses.
+The 1,840 kg car has a 2.88 m wheelbase, 1.67 m track and 0.369/0.389 m front/rear rolling radii. A fixed 120 Hz loop integrates planar momentum and yaw. Wheel torque, brake torque, tire slip, steering geometry, tire load and the available grip determine forces. The front wheels use Ackermann geometry. At low speed the rack reaches 39°. At high speed a grip-dependent limit uses wheelbase, available lateral acceleration and speed squared. Drivers can use more opposite lock while sliding. Turn-in and return time constants are 64 ms and 84 ms. The visuals interpolate completed physics poses.
 
-The six-speed automatic drives the rear wheels through a 3.55 final drive. Peak torque is 550 Nm, peak power about 468 hp and redline 7,500 rpm. A soft governor reduces power between 65 and 67 m/s. The tire solver shares grip between braking, acceleration and cornering. Rear lock blends toward sliding friction, then releases progressively. The solver limits wheel slip during acceleration and approximates torque converter behavior.
+The six-speed automatic drives the rear wheels through a 3.55 final drive. Peak torque is 862 Nm, peak power about 696 hp and redline 7,500 rpm. A soft governor reduces power between 73 and 76 m/s. The tire solver shares grip between braking, acceleration and cornering. Rear lock blends toward sliding friction, then releases progressively. The solver limits wheel slip during acceleration and approximates torque converter behavior.
+
+Each contact blends its friction coefficient toward the current surface over about 42 ms. Nominal coefficients are 1.02 on dry asphalt, 0.66 on wet asphalt, 0.50 on snow and 0.16 on ice. Roadside powder has less grip. Rear slip reduces transmitted torque under power. The handbrake locks the rear wheels independently of the service brakes. Clear asphalt disables ice and standing water by default. Enable Puddles under Effects to test wet asphalt.
 
 A swept contact margin with normal and tangential impulses handles trunks and boulders. Body roll and pitch are spring-damper approximations. The simulation does not model rollover, damage, individual tire temperatures or full 3D chassis dynamics. Water depth drives resistance, wet tracks and pooled spray. The lens holds at most twelve refractive drops.
 
@@ -29,10 +34,11 @@ The game uses a single Three.js WebGL 2 composer, floating-point intermediate bu
 
 - [Three.js 0.185.0 and matching addons](https://github.com/mrdoob/three.js/tree/r185) are loaded from jsDelivr under the [MIT license](https://github.com/mrdoob/three.js/blob/r185/LICENSE). Copyright © 2010–2026 three.js authors.
 - [Belfast Sunset Pure Sky](https://polyhaven.com/a/belfast_sunset_puresky) from Poly Haven is the evening HDR panorama, used under [CC0](https://polyhaven.com/license).
-- The car, mountains, trees, snow, normal maps, rocks, stars and aurora are generated in the game. No API key is needed.
-
-The Mustang GT interpretation uses original lofted panels, subdivided surfaces and wheel profiles batched with the existing Three.js BufferGeometryUtils addon. It is an approximation without factory CAD data. Web Audio generates six V8 pulse samples in memory and mixes procedural intake, tire, water, wind and impact sounds. No third-party vehicle model or sound recordings are bundled.
+- The modified car uses [ASH / 71 — Supercharged American Muscle Car](https://willitblender.dev/assets/27bc5554-51bf-451f-8a21-db3730c6d535), distributed under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The GLB is embedded in the HTML as base64 so it also works from a local file. Three.js GLTFLoader loads it, then the game adapts the paint, grille, headlamp covers, rims, exhaust, throttle plates and wheel pivots. It is a custom hardtop inspired by the reference, without factory CAD data.
+- Web Audio generates six engine sample bands, supercharger whine and environmental sounds. No commercial engine recordings are included.
 
 ## Regression tests
 
-Run `npm install` and `npm test` in this directory with Node.js. The development dependency pins the same Three.js release as the browser. [The tests](tests/physics.cjs) exercise the solver from the game on a flat test pad with controlled surface inputs. They check stationary steering, full lock, response, turning radius, reverse, a lane change, cornering under power and braking, surface grip, frame pacing, steering release, drift recovery, acceleration, top speed and a high-speed obstacle impact. Browser-only effects need a separate driving test.
+Run `npm install` and `npm test` in this directory with Node.js. The development dependency pins the same Three.js release as the browser. [The tests](tests/physics.cjs) exercise the solver from the game on a flat test pad with controlled surface inputs. They check stationary steering, full lock, response, turning radius, reverse, a lane change, cornering under power and braking, surface grip, frame pacing, steering release, drift recovery, acceleration, top speed and a high-speed obstacle impact. The suite also measures straight coverage and curvature on the game spline and checks full-throttle steering recovery in both directions.
+
+For the optional [Edge smoke test](tests/browser.cjs), install Playwright Core locally with `npm install --no-save --package-lock=false playwright-core` and run `node tests/browser.cjs` with Edge installed. The test uses the live CDN. Set CAPTURE to an existing directory for screenshots. This helper is independent of the game runtime.

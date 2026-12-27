@@ -10,15 +10,15 @@ const length=5000,scene={visible:true},trees=[],dense=[],loose=[],rocks=[],sunTr
 const U={lakeOn:{value:0},gloss:{value:1},powder:{value:1},press:{value:0}},snowEnabled={value:0};
 const mix=T.MathUtils.lerp,fade=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
 let distance=0,speed=0,steer=0,offset=0,shadowDirty,historyValid,ice=0,wet=0;
-const wheels=[-1,1].flatMap(side=>[-1.36,1.36].map(z=>({side,z})));
+const wheels=[-1,1].flatMap(side=>[-1.44,1.44].map(z=>({side,z,radius:z<0?.369:.389})));
 function frame(){return {p:new V(),f:new V(0,0,-1)}}
-function lakeWeight(){return 0}function icePatch(){return ice}function waterAt(){return wet}
+function roadGrade(){return 0}function lakeWeight(){return 0}function icePatch(){return ice}function waterAt(){return wet}
 function clearTracks(){}function clearWater(){}
 `;
 const test=`
 function init(v=0){
   resetVehicle();ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
-  for(const w of wheels)w.omega=v/radius;
+  for(const w of wheels)w.omega=v/w.radius;
 }
 function go(t,g=0,b=0,r=0,hand=false){
   for(let i=0;i<Math.round(t/tick);i++)physics(tick,g,b,r,hand);
@@ -33,7 +33,7 @@ report('sharp radius measured / geometric',measured,wheelbase/Math.tan(vehicle.r
 assert(vehicle.rate>0&&wheels[2].angle>wheels[0].angle);assert(Math.abs(measured*Math.tan(vehicle.rack)/wheelbase-1)<.04);go(.5);assert(Math.abs(vehicle.rack)<.01);report('rack release degrees',vehicle.rack*180/Math.PI);
 init(-3);go(.55,0,0,1);report('reverse yaw',vehicle.rate);assert(vehicle.rate<0);
 init(13);go(2,0,0,.14);assert(vehicle.yaw>.25&&vehicle.yaw<1);report('medium turn speed yaw',speed,vehicle.yaw);
-init(30);go(.34,0,0,.36);go(.34,0,0,-.36);go(.86);assert(vehicle.x>1&&Math.abs(vehicle.yaw)<.1);report('lane change x yaw speed',vehicle.x,vehicle.yaw,speed);
+init(30);go(.64,0,0,1);go(.64,0,0,-1);go(.86);assert(vehicle.x>1&&Math.abs(vehicle.yaw)<.1);report('lane change x yaw speed',vehicle.x,vehicle.yaw,speed);
 init(8);go(.55,1,0,.22);assert(speed>8&&vehicle.rate>0);report('accelerating corner',speed,vehicle.rate);go(.45,0,2,.22);assert(speed<10&&vehicle.rate>0);report('braking corner',speed,vehicle.rate);
 let lastSpeed=0;
 for(const type of ['asphalt','snow','wet','ice']){
@@ -51,11 +51,37 @@ for(const fps of [30,60,120,144]){
 for(const surface of [0,1]){
  init();U.powder.value=surface;let hundred=0,peak=0;
  for(let i=1;i<=120*60;i++){physics(tick,1,0,0);if(!hundred&&speed>=100/3.6){hundred=i*tick;report('to100',surface,hundred,distance)}peak=Math.max(peak,speed)}
- assert(surface?hundred>7:hundred>=5&&hundred<=7);assert(peak*3.6>230&&peak*3.6<245);
+ assert(surface?hundred>7:hundred>=4.5&&hundred<=6);assert(peak*3.6>250&&peak*3.6<280);
  report('max',peak*3.6,vehicle.rpm,vehicle.gear)
 }
 for(const dir of [-1,1]){init(8);go(.4,0,0,dir);go(2);assert(vehicle.yaw*dir>.18&&Math.abs(vehicle.rate)<1e-4&&vehicle.rack===0&&Math.abs(vehicle.side)<.001);report('release yaw/rate/side/rack',vehicle.yaw,vehicle.rate,vehicle.side,vehicle.rack)}
-init(14);go(.3,1,0,.42);go(.42,0,0,.44,true);assert(Math.abs(vehicle.drift)>.18&&Math.abs(wheels[1].omega)<.2&&wheels[0].omega>10);report('slide',vehicle.drift*57.3,vehicle.rate,speed);go(.78,0,0,-1);report('counter',vehicle.drift*57.3,vehicle.rate,speed);go(2);assert(Math.abs(vehicle.drift)<.01&&Math.abs(vehicle.rate)<.01&&speed>7);report('settled',vehicle.drift*57.3,vehicle.rate,speed)
+init(14);go(.3,1,0,.42);go(.50,0,0,.44,true);assert(Math.abs(vehicle.drift)>.18&&Math.abs(wheels[1].omega)<.2&&wheels[0].omega>10);report('slide',vehicle.drift*57.3,vehicle.rate,speed);go(.55,0,0,-1);report('counter',vehicle.drift*57.3,vehicle.rate,speed);go(2);assert(Math.abs(vehicle.drift)<.01&&Math.abs(vehicle.rate)<.01&&speed>7);report('settled',vehicle.drift*57.3,vehicle.rate,speed)
+// A centred rack alone is insufficient. Check residual slip under continuous power.
+for(const snow of [0,1])for(const v of [12,16,19,22,25,35,55,70])for(const dir of [-1,1]){
+ init(v);U.powder.value=snow;
+ go(1,1,0,dir);
+ const heading=vehicle.yaw;
+ assert(heading*dir>.005);
+ go(3,1);
+ assert.equal(vehicle.rack,0);
+ assert(Math.abs(vehicle.rate)<.005&&Math.abs(vehicle.side)<.05);
+ assert(vehicle.yaw*dir>.005);
+}
+init();go(.8,0,1);assert(vehicle.reverse&&vehicle.forward<0);
+init(20);go(.4,0,0,0,true);
+assert(wheels[0].omega>30&&Math.abs(wheels[1].omega)<.1);
 init(52);obstacle(0,-10,.28,scene);go(.45);report('52m/s impact',vehicle.z,speed);assert(vehicle.z>-8&&speed<.05);
 `;
 new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
+// Measure the same periodic spline used by the terrain, navigation and tire contacts.
+{
+ const V=T.Vector3;
+ const layout=html.slice(html.indexOf('const passes='),html.indexOf('function hash('));
+ const {length,frame,samples}=new Function('T','V',layout+';return {length,frame,samples}')(T,V);
+ const curvature=samples.slice(0,-1).map(({f},i)=>f.angleTo(samples[i+1].f)*1200/length);
+ const straight=curvature.filter(k=>k<.002).length/1200;
+ console.log('Course metres, straight fraction, min radius, start tangent',length,straight,1/Math.max(...curvature),frame(0).f);
+ assert(frame(0).f.angleTo(frame(320).f)<.001);
+ assert(straight>.45&&straight<.61);
+ assert(1/Math.max(...curvature)>16);
+}
