@@ -18,17 +18,9 @@ nav{position:fixed;right:4vw;top:5vh;color:#10243b;background:#ffffffdf;padding:
 <script type="module">
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js';
 const WORDS = [
+  {name:'Snow relief', on:true, set(on){setSnow(on)}},
   {name:'Driving display', on:true, set(on){document.querySelector('main').hidden=!on}},
 ];
-for(const item of WORDS){
-  const label=document.createElement('label'), input=document.createElement('input');
-  input.type='checkbox';
-  input.checked=item.on;
-  input.onchange=()=>item.set(item.on=input.checked);
-  label.append(input,item.name);
-  document.querySelector('nav').append(label);
-  item.set(item.on);
-}
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(58,1,.1,750);
 const renderer=new T.WebGLRenderer({antialias:true});
 document.body.append(renderer.domElement);
@@ -53,7 +45,6 @@ function mesh(parent,geometry,color,x=0,y=0,z=0){
   parent.add(obj);
   return obj;
 }
-mesh(scene,new T.PlaneGeometry(1400,1400),0xd1e4f7,0,-.05).rotation.x=-Math.PI/2;
 // Arc length gives the car a consistent speed through bends.
 const track=new T.CatmullRomCurve3([[-80,130],[-15,80],[95,105],[160,0],[55,-65],[0,-155],[-120,-135],[-100,-35],[-170,70]].map(([x,z])=>new V(x,0,z)),true);
 track.arcLengthDivisions=2000;
@@ -64,37 +55,145 @@ function frame(distance){
   return {p,f,right:new V(-f.z,0,f.x)};
 }
 const samples=Array.from({length:601},(_,i)=>frame(i*length/600));
-function strip(a,b,y,color,alternate=false){
-  const vertices=[],indices=[];
-  samples.forEach(({p,right},i)=>{
-    for(const d of [a,b]) vertices.push(p.x+d*right.x,y,p.z+d*right.z);
-    const j=i*2;
-    if(i<600 && (!alternate || i%4<2)) indices.push(j,j+1,j+2,j+1,j+3,j+2);
-  });
+function hash(x,z){
+  let n=Math.imul(x,374761393)+Math.imul(z,668265263);
+  n=Math.imul(n^(n>>>13),1274126177);
+  return ((n^(n>>>16))>>>0)/4294967296;
+}
+function smooth(x){return x*x*(3-2*x)}
+const mix=T.MathUtils.lerp;
+function noise(x,z){
+  const i=Math.floor(x), j=Math.floor(z), u=smooth(x-i), v=smooth(z-j);
+  return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v);
+}
+function fbm(x,z){
+  let sum=0;
+  for(let i=0;i<4;i++){
+    sum+=noise(x,z)/(2**i);
+    x=x*2+31; z=z*2-17;
+  }
+  return sum/1.875;
+}
+const fade=(a,b,x)=>smooth(T.MathUtils.clamp((x-a)/(b-a),0,1));
+// World coordinates keep noise continuous across the lap seam.
+// Trees start 12 m from the centre, where only the field term remains.
+function ground(d,s,lateral=Infinity){
+  const r=Math.abs(lateral);
+  const crumbs=.03*fbm(d*2,s*2);
+  if(r<=6)return crumbs;
+  const field=1.5*fade(.19,.81,fbm(d/20,s/20));
+  if(r>=12)return field;
+  const bank=.4+.6*fade(.18,.82,fbm(d/2.6,s/2.6));
+  return mix(mix(crumbs,bank,fade(6,7.35,r)),field,fade(8,12,r));
+}
+const snowEnabled={value:1}, surfaces=[], chunks=[], treeLayers=[];
+const snow=new T.MeshLambertMaterial({color:0xffffff,side:T.DoubleSide});
+snow.onBeforeCompile=shader=>{
+  shader.uniforms.snowEnabled=snowEnabled;
+  shader.vertexShader='attribute vec3 snowData; varying vec3 snowInfo;\n'+shader.vertexShader
+    .replace('#include <begin_vertex>','#include <begin_vertex>\n snowInfo=snowData;');
+  shader.fragmentShader='uniform float snowEnabled; varying vec3 snowInfo;\n'+shader.fragmentShader
+    .replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float r=abs(snowInfo.x);
+      float dash=step(0.5,fract(snowInfo.y));
+      vec3 ice=mix(vec3(.60,.73,.89),vec3(.98,1.,1.),smoothstep(.22,.76,snowInfo.z));
+      vec3 base=mix(vec3(.638,.776,.930),ice,snowEnabled);
+      if(r<7.) base=mix(vec3(.434,.584,.730),ice,snowEnabled);
+      if(r<6.) base=mix(vec3(.965,.065,.015),vec3(1.),dash);
+      if(r<5.5) base=vec3(.171,.254,.371);
+      if(r<.08 && dash<.5) base=vec3(.807,.896,1.);
+      diffuseColor.rgb=base;
+    `);
+};
+// Cache heights and colour samples once. Only the switch rewrites vertices.
+function surface(points,data,indices){
   const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  const pos=new T.Float32BufferAttribute(points,3);
+  g.setAttribute('position',pos);
+  g.setAttribute('snowData',new T.Float32BufferAttribute(data,3));
   g.setIndex(indices);
-  g.computeVertexNormals();
-  mesh(scene,g,color);
+  const heights=Float32Array.from({length:pos.count},(_,i)=>pos.getY(i));
+  surfaces.push({g,pos,heights});
+  scene.add(new T.Mesh(g,snow));
+  return g;
 }
-strip(-6,6,0,0x738aa4);
-for(const side of [-1,1]){
-  strip(side*5.5,side*6,.01,0xffffff);
-  strip(side*5.5,side*6,.025,0xfa4821,true);
-  strip(side*6,side*7,.005,0xb0c9de);
+function point(points,data,x,z,r,phase,drop=0){
+  points.push(x,ground(x,z,r)-drop,z);
+  data.push(r,phase,fbm(x*.65,z*.65));
 }
-strip(-.08,.08,.014,0xe8f3ff,true);
+function gridIndices(rows,width,stride){
+  const idx=[];
+  for(let i=0;i<rows;i+=stride){
+    const next=Math.min(rows,i+stride);
+    for(let j=0;j<width-1;j++){
+      const a=i*width+j,b=next*width+j;
+      idx.push(a,b,a+1,a+1,b,b+1);
+    }
+  }
+  return idx;
+}
+const half=Array.from({length:80},(_,i)=>(i+1)*.15).concat([12.5,13,14,15,16,17]);
+const across=[...half.map(x=>-x).reverse(),0,...half];
+for(let start=0;start<length;start+=40){
+  const span=Math.min(40,length-start),rows=Math.ceil(span/.4);
+  const points=[],data=[];
+  for(let i=0;i<=rows;i++){
+    const d=start+span*i/rows,{p,right}=frame(d);
+    for(const s of across){
+      point(points,data,p.x+s*right.x,p.z+s*right.z,s,d*150/length,Math.abs(s)===17?.45:0);
+    }
+  }
+  const g=surface(points,data,gridIndices(rows,across.length,1));
+  const far=new T.Uint16BufferAttribute(gridIndices(rows,across.length,8),1);
+  chunks.push({g,near:g.index,far,center:frame(start+span/2).p});
+}
+// Cut a corridor in the field grid so it never covers the road.
+const corridor=new Set();
+for(const {p} of samples){
+  for(let x=Math.floor(p.x)-14;x<=p.x+14;x++)
+    for(let z=Math.floor(p.z)-14;z<=p.z+14;z++)
+      if((x-p.x)**2+(z-p.z)**2<14**2) corridor.add(x*2000+z);
+}
+{
+  const points=[],data=[],idx=[];
+  const axis=Array.from({length:401},(_,i)=>i-200);
+  for(let i=204;i<=700;i+=4){axis.unshift(-i);axis.push(i)}
+  const w=axis.length;
+  for(const x of axis)for(const z of axis){
+    const k=points.length/3;
+    point(points,data,x,z,30,0,.035);
+    if(x<700 && z<700 && !corridor.has(x*2000+z))
+      idx.push(k,k+1,k+w,k+1,k+w+1,k+w);
+  }
+  surface(points,data,idx);
+}
+function setSnow(on){
+  snowEnabled.value=Number(on);
+  for(const {g,pos,heights} of surfaces){
+    for(let i=0;i<pos.count;i++)pos.setY(i,on?heights[i]:Math.abs(g.attributes.snowData.getX(i))>16?-.05:0);
+    pos.needsUpdate=true;
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+  }
+  for(const {batch,center} of treeLayers){
+    trees.forEach(([x,z,h,y],i)=>batch.instanceMatrix.array[i*16+13]=center*h+(on?y:0));
+    batch.instanceMatrix.needsUpdate=true;
+    batch.computeBoundingSphere();
+  }
+}
 let seed=31;
 function random(){seed=seed*16807%2147483647;return seed/2147483647}
 const trees=[];
 for(let i=0;i<1900;i++){
   const x=random()*540-270,z=random()*540-270;
   if(samples.some(({p})=>(p.x-x)**2+(p.z-z)**2<144)) continue;
-  trees.push([x,z,3+random()*9]);
+  trees.push([x,z,3+random()*9,ground(x,z)]);
 }
 function forest(geometry,color,width,height,center){
   const batch=new T.InstancedMesh(geometry,new T.MeshLambertMaterial({color,flatShading:true}),trees.length);
   trees.forEach(([x,z,h],i)=>batch.setMatrixAt(i,new T.Matrix4().makeScale(width*h,height*h,width*h).setPosition(x,center*h,z)));
+  treeLayers.push({batch,center});
   scene.add(batch);
 }
 forest(new T.CylinderGeometry(1,1,1,6),0x473e41,.035,.42,.18);
@@ -127,6 +226,15 @@ for(const s of [-1,1]){
     mesh(car,new T.CylinderGeometry(.22,.22,.34,12),0xdde3eb,s*.94,.37,z).rotation.z=Math.PI/2;
   }
 }
+for(const item of WORDS){
+  const label=document.createElement('label'), input=document.createElement('input');
+  input.type='checkbox';
+  input.checked=item.on;
+  input.onchange=()=>item.set(item.on=input.checked);
+  label.append(input,item.name);
+  document.querySelector('nav').append(label);
+  item.set(item.on);
+}
 const keys=new Set();
 let distance=0, speed=0, offset=0, steer=0;
 addEventListener('keydown',e=>{
@@ -148,6 +256,11 @@ renderer.setAnimationLoop(now=>{
   offset=T.MathUtils.clamp(offset+steer*speed*dt*.36,-6.5,6.5);
   const {p,f,right}=frame(distance);
   car.position.copy(p).addScaledVector(right,offset);
+  car.position.y=snowEnabled.value*ground(car.position.x,car.position.z,offset);
+  for(const chunk of chunks){
+    const index=chunk.center.distanceToSquared(car.position)<75**2?chunk.near:chunk.far;
+    if(chunk.g.index!==index)chunk.g.setIndex(index);
+  }
   car.rotation.y=Math.atan2(-f.x,-f.z)-steer*.18;
   camera.position.copy(car.position).addScaledVector(f,-8);
   camera.position.y=4;
