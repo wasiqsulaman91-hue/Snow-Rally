@@ -90,6 +90,14 @@ for(const fps of [30,60,120,144]){
 init(40);physics(tick,0,0,0,false,true);assert.equal(vehicle.charge,1);
 physics(tick,1,0,0,false,true);assert(vehicle.nitroActive);
 physics(tick,0,0,0,false,true);assert(!vehicle.nitroActive);
+// A two-tick keyboard tap should move the physical rack only a small amount.
+init(140/3.6);U.powder.value=0;go(2*tick,0,0,1);
+assert(vehicle.rack>0&&vehicle.rack*14*180/Math.PI<18);
+init(200/3.6);U.powder.value=0;go(1,1,1);
+assert(vehicle.braking&&vehicle.abs&&vehicle.torque===0);
+assert(wheels.every(w=>w.temperature>20&&w.caliper>0&&Math.abs(w.spinSlip)<.17));
+assert(wheels[0].temperature>wheels[1].temperature);
+go(.25);assert(vehicle.service===0&&wheels.every(w=>w.caliper===0));
 // Rolling starts isolate power gains above the launch traction limit.
 function rolling(snow,boost,v=150){
  init(v/3.6);U.powder.value=snow;vehicle.gear=3;vehicle.gas=1;vehicle.rpm=5300;

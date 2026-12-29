@@ -11,7 +11,7 @@ The 1.95 km circuit starts with roughly 440 m of open road before a sweeping lef
 | C | Toggle cockpit and chase cameras |
 | Shift (either) + throttle | Nitro injection |
 | Space | Rear handbrake and close camera override |
-| S or ↓ | Brake, then hold at a stop to reverse |
+| S or ↓ | Brake to a stop, release and press again to reverse |
 | R | Reset the vehicle and clear tire marks |
 | Escape | Pause or resume |
 | F3 | Toggle drivetrain, steering, slip, camera and rendering data |
@@ -26,7 +26,7 @@ The 1,840 kg car has a 2.88 m wheelbase, 1.67 m track and 0.369/0.389 m front/re
 
 The six-speed automatic drives the rear wheels through a 3.55 final drive. Peak torque is 862 Nm, peak power about 696 hp and redline 7,500 rpm. A soft governor reduces power between 73 and 76 m/s. The tire solver shares grip between braking, acceleration and cornering. Rear lock blends toward sliding friction, then releases progressively. The solver limits wheel slip during acceleration and approximates torque converter behavior.
 
-Each contact blends its friction coefficient toward the current surface over about 42 ms. Cornering coefficients are 1.20 on dry asphalt, 0.76 on wet asphalt, 0.55 on snow and 0.16 on ice. Drive and ABS retain their longitudinal limits within the shared friction circle. Roadside powder has less grip. Rear slip reduces transmitted torque under power. The handbrake locks the rear wheels independently of the service brakes. Clear asphalt disables ice and standing water by default. Enable Puddles under Effects to test wet asphalt.
+Each contact blends its friction coefficient toward the current surface over about 42 ms. Cornering coefficients are 1.20 on dry asphalt, 0.76 on wet asphalt, 0.55 on snow and 0.16 on ice. Drive and braking compete with cornering within the shared friction circle. Roadside powder has less grip. Rear slip reduces transmitted torque under power. The handbrake locks the rear wheels independently of the service brakes. Clear asphalt disables ice and standing water by default. Enable Puddles under Effects to test wet asphalt.
 
 A swept contact margin with normal and tangential impulses handles trunks and boulders. Body roll and pitch are spring-damper approximations. The simulation does not model rollover, damage, individual tire temperatures or full 3D chassis dynamics. Water depth drives resistance, wet tracks and pooled spray. The lens holds at most twelve refractive drops.
 
@@ -59,4 +59,16 @@ Choose Clear asphalt and check Sport handling to model dry performance tires (1.
 
 Positive local lateral velocity and yaw point right in this solver. At speed the controller requests curvature from lateral acceleration and longitudinal speed squared. The wheelbase and inverse nonlinear tire response provide the nominal rack angle. Yaw error and opposite lock adjust that command. The chassis responds only to contact forces. The handbrake spends a finite torque impulse on each rear hub, including any torque needed to oppose spin-up from road contact.
 
-The driver view uses a 14:1 steering ratio and 540 degrees of rim rotation either way. At high lock the gloves slide around the rim. A two-link geometric solve positions the elbows. A shift takes 0.50 s including 0.18 s reach and 0.11 s lever motion. The dashboard samples the drivetrain up to 30 times per second. The rear mirror refreshes at most nine times per second. The original exterior interior meshes are excluded from this view. The first-person cabin and gloves are procedural.
+The driver view uses a 14:1 steering ratio and 540 degrees of rim rotation either way. At high lock the palms slide around the rim. A two-link geometric solve positions the elbows. A shift takes 0.50 s including 0.18 s reach and 0.11 s lever motion. The instruments update each frame. Three cockpit mirrors use individual reflection cameras and render targets, limited by the quality setting and frame rate. The cabin is excluded from those passes.
+
+### Disc brakes and drift help
+
+The 400/370 mm rotors use 10.5 MPa peak hydraulic pressure, opposing piston areas of 29.5/16.5 cm² per side, 0.406 pad friction and 162/148 mm effective radii. Per-wheel torque is twice pressure times area times pad friction times effective radius. Pressure approaches demand with a 40 ms time constant. The controller reserves more rear grip during cornering and reduces pressure when signed slip exceeds its surface-dependent target. The ABS flag includes preventive pressure limiting. The lumped thermal model starts at 20 °C and sends 86% of service brake work into each rotor.
+
+Hold Space while steering into a bend. The controller measures tangent change over 4–18 m ahead. It compares speed squared times curvature to the remaining lateral acceleration budget. When feasible it trims rear pressure and engine torque and adjusts steering from sideslip error and yaw error. Correction is limited to 24% of available lock and fades with driver input. The car can leave the road or spin if speed or handbrake duration is excessive.
+
+Run node tests/braking.cjs and node tests/drift.cjs to write CSV measurements to stdout. Both accept an optional game HTML path. The stop threshold is 0.035 m/s. Peak deceleration and slip exclude the last 3 m/s. The separate brake-turn test uses 0.7 seconds of half steering with both pedals pressed. The drift test applies the same timed steering, handbrake, countersteer and braking inputs on three real spline sections with no obstacles. Offset is measured from the centerline, so large excursions represent failed corners.
+
+### Driver asset
+
+The embedded hand mesh is the generic left hand from @webxr-input-profiles/assets 1.0, mirrored for the right hand and adapted to the rim and shift lever. Copyright (c) 2019 Amazon, MIT license. Full terms accompany the embedded GLB in flat-race/index.html. The seated body and arm rig are procedural. The driver's own head is hidden in first person.
