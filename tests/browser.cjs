@@ -35,6 +35,13 @@ const speed=()=>p.evaluate(()=>Number(document.querySelector('#speed').textConte
 await wait(1750);await shot('menu');await press('w');assert.equal(await speed(),0);
 assert.equal(await audio(),null);await p.click('#dry');await wait(700);await shot('asphalt');
 await p.click('#play');await wait(1250);const idle=await audio();assert(idle.peak>0);console.log('idle',idle);
+await press('F3');
+await p.keyboard.down('c');await p.keyboard.down('c');await p.keyboard.up('c');
+await p.waitForFunction(()=>document.querySelector('#telemetry').textContent.includes('COCKPIT'));
+await press('F3');await shot('cockpit');
+await press('c');await press('F3');
+await p.waitForFunction(()=>document.querySelector('#telemetry').textContent.includes('CHASE'));
+await press('F3');
 for(const key of ['ShiftLeft','ShiftRight']){
   await p.keyboard.down('w');await p.keyboard.down(key);
   await p.waitForFunction(()=>document.querySelector('#injection').textContent==='ACTIVE',null,{timeout:4500});

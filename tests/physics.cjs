@@ -126,6 +126,20 @@ for(const snow of [0,1])for(const kmh of [80,100,120,140,160,180,200,220]){
  go(.55,0,1,-1);go(3);
  assert(Math.abs(vehicle.rate)<.01&&vehicle.rack===0);
 }
+for(const snow of [0,1])for(const dir of [-1,1]){
+ init(16);U.powder.value=snow;
+ for(let n=0;n<36;n++)physics(tick,1,0,.52*dir,false,true);
+ go(.67,1,0,.6*dir,true);
+ assert(vehicle.sliding&&Math.abs(wheels[1].spinSlip+1)<.02&&!vehicle.nitroActive);
+ report('entry',snow,dir,vehicle.drift*57.3,+vehicle.sliding,wheels[1].spinSlip,speed);
+ go(.44,1,0,-dir);
+ assert(vehicle.rack*dir<0&&vehicle.sliding&&Math.abs(vehicle.drift)>.34);
+ report('counter',vehicle.drift*57.3,vehicle.rate,speed);
+ go(3);
+ assert(!vehicle.sliding&&Math.abs(vehicle.drift)<.01&&Math.abs(vehicle.rate)<.01);
+ physics(tick,1,0,0,false,true);assert(vehicle.nitroActive);
+ report('recover',vehicle.drift*57.3,vehicle.rate,speed);
+}
 init(52);obstacle(0,-10,.28,scene);go(.45);report('52m/s impact',vehicle.z,speed);assert(vehicle.z>-8&&speed<.05);
 `;
 new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);

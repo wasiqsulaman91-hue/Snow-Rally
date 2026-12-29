@@ -8,6 +8,7 @@ The 1.95 km circuit starts with roughly 440 m of open road before a sweeping lef
 | --- | --- |
 | W or ↑ | Accelerate |
 | A / D or ← / → | Steer |
+| C | Toggle cockpit and chase cameras |
 | Shift (either) + throttle | Nitro injection |
 | Space | Rear handbrake and close camera override |
 | S or ↓ | Brake, then hold at a stop to reverse |
@@ -50,4 +51,12 @@ Hold either Shift with throttle. The bottle lasts six seconds, waits two seconds
 
 F3 shows actual path radius from velocity and acceleration, axle torque, added engine power, peak contact utilization and loads in left front, left rear, right front, right rear order. The engine volume controls the air valve, hiss, blower and engine layers.
 
-Run `node tests/cornering.cjs flat-race/index.html` with Node and the development dependencies. The test holds speed by rescaling velocity without changing direction and disconnects drive torque on a flat pad. Each row gives the snow flag, km/h, entry radius and yaw rate over the first half second, radius and yaw rate over seconds three to four, maximum drift, final steering angle, mean lateral acceleration in the last second, front and rear slip angles, total available grip and milliseconds to reach 0.1 g. Units are meters, degrees, seconds and newtons.
+Run `node tests/cornering.cjs flat-race/index.html` with Node and the development dependencies. The test holds speed by rescaling velocity without changing direction and disconnects drive torque on a flat pad. Each row gives the snow flag, km/h, entry radius and yaw rate over the first half second, radius and yaw rate over seconds three to four, maximum drift, final steering angle, mean lateral acceleration in the last second, front and rear slip angles, total available grip and milliseconds to reach 0.1 g, and peak contact utilization at the last step. Units are meters, degrees, seconds and newtons.
+
+### Handling and cockpit
+
+Choose Clear asphalt and check Sport handling to model dry performance tires (1.38 peak friction versus 1.20 standard). This is optional game tuning. It increases the contact force envelope without raising the longitudinal drive or brake limits. Add --sport to the cornering test command for the same setting. Snow and ice use the normal coefficients. The first bend near 520 m has an 86 m radius and would take 1.32 g at 120 km/h. Slow before entry.
+
+Positive local lateral velocity and yaw point right in this solver. At speed the controller requests curvature from lateral acceleration and longitudinal speed squared. The wheelbase and inverse nonlinear tire response provide the nominal rack angle. Yaw error and opposite lock adjust that command. The chassis responds only to contact forces. The handbrake spends a finite torque impulse on each rear hub, including any torque needed to oppose spin-up from road contact.
+
+The driver view uses a 14:1 steering ratio and 540 degrees of rim rotation either way. At high lock the gloves slide around the rim. A two-link geometric solve positions the elbows. A shift takes 0.50 s including 0.18 s reach and 0.11 s lever motion. The dashboard samples the drivetrain up to 30 times per second. The rear mirror refreshes at most nine times per second. The original exterior interior meshes are excluded from this view. The first-person cabin and gloves are procedural.

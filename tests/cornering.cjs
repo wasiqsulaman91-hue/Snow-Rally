@@ -25,7 +25,8 @@ function go(t,g=0,b=0,r=0,hand=false){
   assert(Number.isFinite(vehicle.yaw+vehicle.rate+speed));
 }
 const report=(label,...args)=>console.log(label,...args.map(x=>+x.toFixed(5)));
-for(const snow of [0,1])for(const k of [40,60,80,100,120,140,160,180,200,220]){
+if(typeof sport!=="undefined")sport=${process.argv.includes("--sport")};
+for(const snow of [0,1])for(const k of [40,60,80,100,120,140,160,180,200,220,250]){
  const v=k/3.6;init(v);U.powder.value=snow;vehicle.grip=snow?.5:1.02;let d=0,entry,yaw,start,heading,path,peak=0,response=0,lat=0;
  for(let j=1;j<=480;j++){
  const b=vehicle;
@@ -35,6 +36,6 @@ for(const snow of [0,1])for(const k of [40,60,80,100,120,140,160,180,200,220]){
  if(j===60){entry=d/(b.yaw+b.drift);yaw=b.yaw*2}
  if(j===360){start=b.yaw;heading=b.yaw+b.drift;path=d}
  }
- const b=vehicle;report('pad',snow,k,entry,yaw*180/Math.PI,(d-path)/(b.yaw+b.drift-heading),(b.yaw-start)*180/Math.PI,peak*57.296,b.rack*57.296,lat,(wheels[0].slip+wheels[2].slip)*28.648,(wheels[1].slip+wheels[3].slip)*28.648,wheels.reduce((n,w)=>n+w.mu*w.load,0),response*1000);
+ const b=vehicle;report('pad',snow,k,entry,yaw*180/Math.PI,(d-path)/(b.yaw+b.drift-heading),(b.yaw-start)*180/Math.PI,peak*57.296,b.rack*57.296,lat,(wheels[0].slip+wheels[2].slip)*28.648,(wheels[1].slip+wheels[3].slip)*28.648,wheels.reduce((n,w)=>n+w.mu*w.load,0),response*1000,b.util);
 }`;
 new Function('T','assert',prefix+code.replace(/const torque=transmission\(b,h,throttle,brake,hand,forward.*?\);/,'const torque=0;').replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
