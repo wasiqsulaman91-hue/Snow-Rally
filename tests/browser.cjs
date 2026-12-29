@@ -34,7 +34,12 @@ const wait=ms=>p.waitForTimeout(ms),press=k=>p.keyboard.press(k),read=()=>p.inne
 const speed=()=>p.evaluate(()=>Number(document.querySelector('#speed').textContent));
 await wait(1750);await shot('menu');await press('w');assert.equal(await speed(),0);
 assert.equal(await audio(),null);await p.click('#dry');await wait(700);await shot('asphalt');
-await p.click('#play');await wait(1250);const idle=await audio();assert(idle.peak>0);console.log('idle',idle);
+await p.click('#play');await wait(950);
+assert.match(await p.innerText('#ignition'),/PRESS Q/);
+await p.keyboard.down('w');await p.keyboard.down('Shift');await wait(450);
+assert.equal(await speed(),0);assert.equal(await p.innerText('#charge'),'100%');
+await p.keyboard.up('Shift');await p.keyboard.up('w');
+await p.keyboard.down('q');await p.keyboard.down('q');await p.keyboard.up('q');await wait(1500);const idle=await audio();assert(idle.peak>0);console.log('idle',idle);
 await press('F3');
 await p.keyboard.down('c');await p.keyboard.down('c');await p.keyboard.up('c');
 await p.waitForFunction(()=>document.querySelector('#telemetry').textContent.includes('COCKPIT'));
@@ -51,7 +56,7 @@ for(const key of ['ShiftLeft','ShiftRight']){
   await shot('nitro');
   await p.keyboard.up(key);await p.keyboard.up('w');await wait(350);
   assert(await p.evaluate(()=>probe.hiss.gain.value<.005));
-  assert.notEqual(await p.innerText('#injection'),'ACTIVE');await press('r');await wait(400);
+  assert.notEqual(await p.innerText('#injection'),'ACTIVE');await press('r');await press('q');await wait(1200);await wait(400);
 }
 await press('F3');await p.keyboard.down('w');
 await p.waitForFunction(()=>+document.querySelector('#speed').innerText>=102,null,{timeout:22000});
@@ -72,16 +77,16 @@ await p.click('#play');await wait(350);await press('Escape');await p.click('#res
 await press('Escape');await p.click('#home');await wait(720);
 await p.click('#snow');await p.selectOption('#timeOfDay','evening');await wait(1200);await shot('evening');
 await p.selectOption('#timeOfDay','night');await wait(1200);await shot('night');
-await p.click('#play');await wait(800);
+await p.click('#play');await wait(800);await press('q');await wait(1200);
 if(!await p.isVisible('#telemetry'))await press('F3');
-await p.keyboard.down('ArrowUp');await wait(4500);console.log('snow',await read());assert(await speed()>15);
-await press('F3');await shot('snow');
-await p.waitForFunction(()=>+document.querySelector('#speed').innerText>=100,null,{timeout:32000});await shot('snow100');
+await p.keyboard.down('ArrowUp');await wait(4500);console.log('wet',await read());assert(await speed()>15);
+await press('F3');await shot('wet');
+await p.waitForFunction(()=>+document.querySelector('#speed').innerText>=100,null,{timeout:32000});await shot('wet100');
 await press('F3');
 await p.waitForFunction(()=>/Spray +[1-9]/.test(document.querySelector('#telemetry').textContent),null,{timeout:12500});
 await wait(470);console.log('water',await read());await shot('water');await press('F3');
 await wait(2230);await shot('approach');
-await p.keyboard.up('ArrowUp');await press('r');await wait(350);await press('F3');
+await p.keyboard.up('ArrowUp');await press('r');await press('q');await wait(1200);await wait(350);await press('F3');
 await p.keyboard.down('ArrowLeft');await wait(340);assert.match(await read(),/Steer +-1/);await p.keyboard.up('ArrowLeft');await wait(930);assert.match(await read(),/Rack +0\.00/);
 await p.keyboard.down('d');await wait(390);assert.match(await read(),/Steer +1/);await p.evaluate(()=>window.dispatchEvent(new Event('blur')));await wait(910);assert.match(await read(),/Rack +0\.00/);await p.keyboard.up('d');
 await p.evaluate(()=>window.dispatchEvent(new Event('focus')));

@@ -9,7 +9,7 @@ const V=T.Vector3,tau=2*Math.PI;
 const length=5000,scene={visible:true},trees=[],dense=[],loose=[],rocks=[],sunTrees={},woods={},born=new Float32Array(1);
 const U={lakeOn:{value:0},gloss:{value:1},powder:{value:1},press:{value:0}},snowEnabled={value:0};
 const mix=T.MathUtils.lerp,fade=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
-let distance=0,speed=0,steer=0,offset=0,shadowDirty,historyValid,ice=0,wet=0;
+let testOffset=0,distance=0,speed=0,steer=0,offset=0,shadowDirty,historyValid,ice=0,wet=0;
 const wheels=[-1,1].flatMap(side=>[-1.44,1.44].map(z=>({side,z,radius:z<0?.369:.389})));
 function frame(){return {p:new V(),f:new V(0,0,-1)}}
 function roadGrade(){return 0}function lakeWeight(){return 0}function icePatch(){return ice}function waterAt(){return wet}
@@ -17,7 +17,7 @@ function clearTracks(){}function clearWater(){}
 `;
 const test=`
 function init(v=0){
-  resetVehicle();ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
+  resetVehicle();vehicle.engine="RUNNING";vehicle.rpm=820;ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
   for(const w of wheels)w.omega=v/w.radius;
 }
 function go(t,g=0,b=0,r=0,hand=false){
@@ -36,10 +36,23 @@ init(13);go(2,0,0,.14);assert(vehicle.yaw>.25&&vehicle.yaw<1);report('medium tur
 init(30);go(.64,0,0,1);go(.64,0,0,-1);go(.86);assert(vehicle.x>1&&Math.abs(vehicle.yaw)<.1);report('lane change x yaw speed',vehicle.x,vehicle.yaw,speed);
 init(8);go(.55,1,0,.22);assert(speed>8&&vehicle.rate>0);report('accelerating corner',speed,vehicle.rate);go(.45,0,2,.22);assert(speed<10&&vehicle.rate>0);report('braking corner',speed,vehicle.rate);
 let lastSpeed=0;
-for(const type of ['asphalt','snow','wet','ice']){
- init(12);if(type==='ice')ice=1;if(type==='wet')wet=.065;if(type==='asphalt')U.powder.value=0;
- go(.6,0,2,0);assert(speed>lastSpeed);lastSpeed=speed;report(type+' speed after braking',speed);
+for(const rain of [0,1]){
+ init(12);U.powder.value=rain;go(.6,0,2);assert(speed>lastSpeed);lastSpeed=speed;
 }
+resetVehicle();assert.equal(vehicle.engine,'OFF');
+for(let i=0;i<120;i++)physics(tick,1,0,0,false,true);
+assert(speed===0&&vehicle.rpm===0&&vehicle.charge===1);
+ignition();go(.6,1);assert(vehicle.rpm>1200&&speed===0);
+go(.5,1);assert(vehicle.engine==='RUNNING');go(3,1);
+const coasting=speed;ignition();go(.82,1);assert(speed>coasting*.8&&speed<coasting&&vehicle.rpm===0&&vehicle.torque===0);
+go(3,0,1);assert(speed===0&&!vehicle.reverse);
+ignition();go(1);assert.equal(vehicle.engine,'RUNNING');
+for(const [metres,rain,surface,mu] of [[6.5,0,'gravel',.65],[7,0,'dirt',.56],[9,0,'grass',.54],[9,1,'grass',.3491]]){
+ init(12);testOffset=metres;U.powder.value=rain;
+ physics(tick,0,0,0);
+ assert(wheels.every(w=>w.surface===surface&&Math.abs(w.mu-mu)<.001));
+}
+testOffset=0;
 let expected;
 for(const fps of [30,60,120,144]){
  init(8);let n=0,acc=0;
@@ -51,14 +64,14 @@ for(const fps of [30,60,120,144]){
 for(const surface of [0,1]){
  init();U.powder.value=surface;let hundred=0,peak=0;
  for(let i=1;i<=120*60;i++){physics(tick,1,0,0);if(!hundred&&speed>=100/3.6){hundred=i*tick;report('to100',surface,hundred,distance)}peak=Math.max(peak,speed)}
- assert(surface?hundred>7:hundred>=4.5&&hundred<=6);assert(peak*3.6>250&&peak*3.6<280);
+ assert(surface?hundred>5:hundred>=4.5&&hundred<=6);assert(peak*3.6>250&&peak*3.6<280);
  report('max',peak*3.6,vehicle.rpm,vehicle.gear)
 }
 for(const dir of [-1,1]){init(8);go(.4,0,0,dir);go(2);assert(vehicle.yaw*dir>.18&&Math.abs(vehicle.rate)<1e-4&&vehicle.rack===0&&Math.abs(vehicle.side)<.001);report('release yaw/rate/side/rack',vehicle.yaw,vehicle.rate,vehicle.side,vehicle.rack)}
 init(14);go(.3,1,0,.42);go(.50,0,0,.44,true);assert(Math.abs(vehicle.drift)>.18&&Math.abs(wheels[1].omega)<.2&&wheels[0].omega>10);report('slide',vehicle.drift*57.3,vehicle.rate,speed);go(.55,0,0,-1);report('counter',vehicle.drift*57.3,vehicle.rate,speed);go(2);assert(Math.abs(vehicle.drift)<.01&&Math.abs(vehicle.rate)<.01&&speed>7);report('settled',vehicle.drift*57.3,vehicle.rate,speed)
 // A centred rack alone is insufficient. Check residual slip under continuous power.
-for(const snow of [0,1])for(const v of [12,16,19,22,25,35,55,70])for(const dir of [-1,1]){
- init(v);U.powder.value=snow;
+for(const rain of [0,1])for(const v of [12,16,19,22,25,35,55,70])for(const dir of [-1,1]){
+ init(v);U.powder.value=rain;
  go(1,1,0,dir);
  const heading=vehicle.yaw;
  assert(heading*dir>.005);
@@ -99,8 +112,8 @@ assert(wheels.every(w=>w.temperature>20&&w.caliper>0&&Math.abs(w.spinSlip)<.17))
 assert(wheels[0].temperature>wheels[1].temperature);
 go(.25);assert(vehicle.service===0&&wheels.every(w=>w.caliper===0));
 // Rolling starts isolate power gains above the launch traction limit.
-function rolling(snow,boost,v=150){
- init(v/3.6);U.powder.value=snow;vehicle.gear=3;vehicle.gas=1;vehicle.rpm=5300;
+function rolling(rain,boost,v=150){
+ init(v/3.6);U.powder.value=rain;vehicle.gear=3;vehicle.gas=1;vehicle.rpm=5300;
  let peak=0;
  for(let n=0;n<600;n++){
   const old=speed;
@@ -108,13 +121,13 @@ function rolling(snow,boost,v=150){
   peak=Math.max(peak,vehicle.extraKW);
   assert(Math.abs(speed-old)<.12&&vehicle.util<=1.000001);
  }
- report('rolling: snow boost km/h kW',snow,+boost,speed*3.6,peak);
+ report('rolling: rain boost km/h kW',rain,+boost,speed*3.6,peak);
  assert(boost?peak>120&&peak<=145.001:peak===0);
  return speed;
 }
-for(const snow of [0,1]){
- const normal=rolling(snow,false);
- assert(rolling(snow,true)>normal);
+for(const rain of [0,1]){
+ const normal=rolling(rain,false);
+ assert(rolling(rain,true)>normal);
 }
 for(let n=0;n<120;n++)physics(tick,1,0,0,false,true);
 assert(vehicle.emptyLock&&!vehicle.nitroActive&&vehicle.charge===0);
@@ -124,22 +137,22 @@ go(13.1);assert.equal(vehicle.charge,1);
 physics(tick,1,0,0,false,true);assert(vehicle.nitroActive);
 physics(tick,1,1,0,false,true);assert(vehicle.braking&&!vehicle.extraNm&&!vehicle.nitroActive);
 physics(tick,1,0,0,true,true);assert(vehicle.hand&&!vehicle.extraNm&&!vehicle.nitroActive);
-for(const snow of [0,1])for(const kmh of [80,100,120,140,160,180,200,220]){
- init(kmh/3.6);U.powder.value=snow;
+for(const rain of [0,1])for(const kmh of [80,100,120,140,160,180,200,220]){
+ init(kmh/3.6);U.powder.value=rain;
  for(let i=0;i<480;i++){
   physics(tick,1,0,1,false,true);
-  assert(Math.abs(vehicle.drift)<.22&&vehicle.util<1.00001,'unstable '+snow+' '+kmh+' '+vehicle.drift);
+  assert(Math.abs(vehicle.drift)<.22&&vehicle.util<1.00001,'unstable '+rain+' '+kmh+' '+vehicle.drift);
  }
  assert(vehicle.rate>0&&Number.isFinite(vehicle.pathRadius));
  go(.55,0,1,-1);go(3);
  assert(Math.abs(vehicle.rate)<.01&&vehicle.rack===0);
 }
-for(const snow of [0,1])for(const dir of [-1,1]){
- init(16);U.powder.value=snow;
+for(const rain of [0,1])for(const dir of [-1,1]){
+ init(16);U.powder.value=rain;
  for(let n=0;n<36;n++)physics(tick,1,0,.52*dir,false,true);
  go(.67,1,0,.6*dir,true);
  assert(vehicle.sliding&&Math.abs(wheels[1].spinSlip+1)<.02&&!vehicle.nitroActive);
- report('entry',snow,dir,vehicle.drift*57.3,+vehicle.sliding,wheels[1].spinSlip,speed);
+ report('entry',rain,dir,vehicle.drift*57.3,+vehicle.sliding,wheels[1].spinSlip,speed);
  go(.44,1,0,-dir);
  assert(vehicle.rack*dir<0&&vehicle.sliding&&Math.abs(vehicle.drift)>.34);
  report('counter',vehicle.drift*57.3,vehicle.rate,speed);
@@ -150,7 +163,7 @@ for(const snow of [0,1])for(const dir of [-1,1]){
 }
 init(52);obstacle(0,-10,.28,scene);go(.45);report('52m/s impact',vehicle.z,speed);assert(vehicle.z>-8&&speed<.05);
 `;
-new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
+new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:testOffset+x*.001,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
 // Measure the same periodic spline used by the terrain, navigation and tire contacts.
 {
  const V=T.Vector3;

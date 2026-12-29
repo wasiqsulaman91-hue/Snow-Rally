@@ -18,7 +18,7 @@ function clearTracks(){}function clearWater(){}
 `;
 const test=`
 function init(v=0){
-  resetVehicle();ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
+  resetVehicle();vehicle.engine="RUNNING";vehicle.rpm=820;ice=wet=0;U.powder.value=1;vehicle.vz=-v;speed=Math.abs(v);
   for(const w of wheels)w.omega=v/w.radius;
 }
 function go(t,g=0,b=0,r=0,hand=false){
@@ -26,9 +26,9 @@ function go(t,g=0,b=0,r=0,hand=false){
   assert(Number.isFinite(vehicle.yaw+vehicle.rate+speed));
 }
 const report=(label,...args)=>console.log(label,...args.map(x=>+x.toFixed(5)));
-console.log('snow,metres,kmh,peak_beta_deg,max_assist,max_correction_deg,lock_ratio,peak_offset_m,final_yaw_rate')
-for(const snow of [0,1])for(const start of [510,701,1445])for(const k of [40,60,80,100,120,140,160,180,200]){
- const v=k/3.6;init(v);distance=start;U.powder.value=snow;
+console.log('rain,metres,kmh,peak_beta_deg,max_assist,max_correction_deg,lock_ratio,peak_offset_m,final_yaw_rate')
+for(const rain of [0,1])for(const start of [510,701,1445])for(const k of [40,60,80,100,120,140,160,180,200]){
+ const v=k/3.6;init(v);distance=start;U.powder.value=rain;
  const {p,f}=frame(start),t=frame(start+6).f,dir=Math.sign(f.x*t.z-f.z*t.x);
  const b=vehicle;Object.assign(b,{x:p.x,z:p.z,vx:v*f.x,vz:v*f.z,yaw:Math.atan2(f.x,-f.z)});
  let peak=0,weight=0,correction=0,lock=0,dev=0;
@@ -38,7 +38,7 @@ for(const snow of [0,1])for(const start of [510,701,1445])for(const k of [40,60,
   correction=Math.max(correction,Math.abs(b.correction||0));lock=Math.max(lock,-wheels[1].spinSlip);dev=Math.max(dev,Math.abs(offset));
   assert(Number.isFinite(b.yaw+speed)&&b.util<=1.000001);
  }
- console.log([snow,start,k,peak*57.296,weight,correction*57.296,lock,dev,b.rate].map(x=>+x.toFixed(4)).join(','));
+ console.log([rain,start,k,peak*57.296,weight,correction*57.296,lock,dev,b.rate].map(x=>+x.toFixed(4)).join(','));
 }
 `;
 new Function("T","assert",prefix+code+test)(T,assert);
