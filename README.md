@@ -8,6 +8,7 @@ The 1.95 km circuit starts with roughly 440 m of open road before a sweeping lef
 | --- | --- |
 | W or ↑ | Accelerate |
 | A / D or ← / → | Steer |
+| Shift (either) + throttle | Nitro injection |
 | Space | Rear handbrake and close camera override |
 | S or ↓ | Brake, then hold at a stop to reverse |
 | R | Reset the vehicle and clear tire marks |
@@ -20,11 +21,11 @@ The time selector changes the light over one course. Auto adjusts resolution. Lo
 
 ## Driving model
 
-The 1,840 kg car has a 2.88 m wheelbase, 1.67 m track and 0.369/0.389 m front/rear rolling radii. A fixed 120 Hz loop integrates planar momentum and yaw. Wheel torque, brake torque, tire slip, steering geometry, tire load and the available grip determine forces. The front wheels use Ackermann geometry. At low speed the rack reaches 39°. At high speed a grip-dependent limit uses wheelbase, available lateral acceleration and speed squared. Drivers can use more opposite lock while sliding. Turn-in and return time constants are 64 ms and 84 ms. The visuals interpolate completed physics poses.
+The 1,840 kg car has a 2.88 m wheelbase, 1.67 m track and 0.369/0.389 m front/rear rolling radii. A fixed 120 Hz loop integrates planar momentum and yaw. Wheel torque, brake torque, tire slip, steering geometry, tire load and the available grip determine forces. The front wheels use Ackermann geometry. At low speed the rack reaches 44°. At high speed a grip-dependent limit uses wheelbase, available lateral acceleration and speed squared. Drivers can use more opposite lock while sliding. Turn-in and return time constants are 40–50 ms and 80 ms. The visuals interpolate completed physics poses.
 
 The six-speed automatic drives the rear wheels through a 3.55 final drive. Peak torque is 862 Nm, peak power about 696 hp and redline 7,500 rpm. A soft governor reduces power between 73 and 76 m/s. The tire solver shares grip between braking, acceleration and cornering. Rear lock blends toward sliding friction, then releases progressively. The solver limits wheel slip during acceleration and approximates torque converter behavior.
 
-Each contact blends its friction coefficient toward the current surface over about 42 ms. Nominal coefficients are 1.02 on dry asphalt, 0.66 on wet asphalt, 0.50 on snow and 0.16 on ice. Roadside powder has less grip. Rear slip reduces transmitted torque under power. The handbrake locks the rear wheels independently of the service brakes. Clear asphalt disables ice and standing water by default. Enable Puddles under Effects to test wet asphalt.
+Each contact blends its friction coefficient toward the current surface over about 42 ms. Cornering coefficients are 1.20 on dry asphalt, 0.76 on wet asphalt, 0.55 on snow and 0.16 on ice. Drive and ABS retain their longitudinal limits within the shared friction circle. Roadside powder has less grip. Rear slip reduces transmitted torque under power. The handbrake locks the rear wheels independently of the service brakes. Clear asphalt disables ice and standing water by default. Enable Puddles under Effects to test wet asphalt.
 
 A swept contact margin with normal and tangential impulses handles trunks and boulders. Body roll and pitch are spring-damper approximations. The simulation does not model rollover, damage, individual tire temperatures or full 3D chassis dynamics. Water depth drives resistance, wet tracks and pooled spray. The lens holds at most twelve refractive drops.
 
@@ -42,3 +43,11 @@ The game uses a single Three.js WebGL 2 composer, floating-point intermediate bu
 Run `npm install` and `npm test` in this directory with Node.js. The development dependency pins the same Three.js release as the browser. [The tests](tests/physics.cjs) exercise the solver from the game on a flat test pad with controlled surface inputs. They check stationary steering, full lock, response, turning radius, reverse, a lane change, cornering under power and braking, surface grip, frame pacing, steering release, drift recovery, acceleration, top speed and a high-speed obstacle impact. The suite also measures straight coverage and curvature on the game spline and checks full-throttle steering recovery in both directions.
 
 For the optional [Edge smoke test](tests/browser.cjs), install Playwright Core locally with `npm install --no-save --package-lock=false playwright-core` and run `node tests/browser.cjs` with Edge installed. The test uses the live CDN. Set CAPTURE to an existing directory for screenshots. This helper is independent of the game runtime.
+
+### Nitro and handling checks
+
+Hold either Shift with throttle. The bottle lasts six seconds, waits two seconds and refills over fifteen seconds. After emptying it, release Shift and allow at least 12% to refill. Both brakes cancel injection. The extra crankshaft torque ramps to at most 65% of engine output or 145 kW, whichever is lower. The drivetrain reduces injection as cornering consumes grip. A traction-limited launch may see little speed benefit. Use long asphalt straights.
+
+F3 shows actual path radius from velocity and acceleration, axle torque, added engine power, peak contact utilization and loads in left front, left rear, right front, right rear order. The engine volume controls the air valve, hiss, blower and engine layers.
+
+Run `node tests/cornering.cjs flat-race/index.html` with Node and the development dependencies. The test holds speed by rescaling velocity without changing direction and disconnects drive torque on a flat pad. Each row gives the snow flag, km/h, entry radius and yaw rate over the first half second, radius and yaw rate over seconds three to four, maximum drift, final steering angle, mean lateral acceleration in the last second, front and rear slip angles, total available grip and milliseconds to reach 0.1 g. Units are meters, degrees, seconds and newtons.

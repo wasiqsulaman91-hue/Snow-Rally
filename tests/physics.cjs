@@ -70,6 +70,62 @@ for(const snow of [0,1])for(const v of [12,16,19,22,25,35,55,70])for(const dir o
 init();go(.8,0,1);assert(vehicle.reverse&&vehicle.forward<0);
 init(20);go(.4,0,0,0,true);
 assert(wheels[0].omega>30&&Math.abs(wheels[1].omega)<.1);
+let reference;
+for(const fps of [30,60,120,144]){
+ init(42);U.powder.value=0;vehicle.gear=3;
+ let n=0,acc=0;
+ for(let frame=0;frame<fps*5;frame++){
+  acc+=1/fps;
+  while(acc+1e-10>=tick){
+   physics(tick,1,0,n<80?.45:n<180?-.4:0,false,n<360);
+   if(n===24)assert(vehicle.blend>.94);
+   if(n===384)assert(vehicle.blend<.02);
+   acc-=tick;n++;
+  }
+ }
+ const run=[n,vehicle.x,vehicle.z,vehicle.yaw,vehicle.charge,speed];
+ if(reference)assert.deepEqual(run,reference);
+ reference=run;
+}
+init(40);physics(tick,0,0,0,false,true);assert.equal(vehicle.charge,1);
+physics(tick,1,0,0,false,true);assert(vehicle.nitroActive);
+physics(tick,0,0,0,false,true);assert(!vehicle.nitroActive);
+// Rolling starts isolate power gains above the launch traction limit.
+function rolling(snow,boost,v=150){
+ init(v/3.6);U.powder.value=snow;vehicle.gear=3;vehicle.gas=1;vehicle.rpm=5300;
+ let peak=0;
+ for(let n=0;n<600;n++){
+  const old=speed;
+  physics(tick,1,0,0,false,boost);
+  peak=Math.max(peak,vehicle.extraKW);
+  assert(Math.abs(speed-old)<.12&&vehicle.util<=1.000001);
+ }
+ report('rolling: snow boost km/h kW',snow,+boost,speed*3.6,peak);
+ assert(boost?peak>120&&peak<=145.001:peak===0);
+ return speed;
+}
+for(const snow of [0,1]){
+ const normal=rolling(snow,false);
+ assert(rolling(snow,true)>normal);
+}
+for(let n=0;n<120;n++)physics(tick,1,0,0,false,true);
+assert(vehicle.emptyLock&&!vehicle.nitroActive&&vehicle.charge===0);
+for(let n=0;n<480;n++)physics(tick,1,0,0,false,true);
+assert(!vehicle.nitroActive&&Math.abs(vehicle.charge-2/15)<.002);
+go(13.1);assert.equal(vehicle.charge,1);
+physics(tick,1,0,0,false,true);assert(vehicle.nitroActive);
+physics(tick,1,1,0,false,true);assert(vehicle.braking&&!vehicle.extraNm&&!vehicle.nitroActive);
+physics(tick,1,0,0,true,true);assert(vehicle.hand&&!vehicle.extraNm&&!vehicle.nitroActive);
+for(const snow of [0,1])for(const kmh of [80,100,120,140,160,180,200,220]){
+ init(kmh/3.6);U.powder.value=snow;
+ for(let i=0;i<480;i++){
+  physics(tick,1,0,1,false,true);
+  assert(Math.abs(vehicle.drift)<.22&&vehicle.util<1.00001,'unstable '+snow+' '+kmh+' '+vehicle.drift);
+ }
+ assert(vehicle.rate>0&&Number.isFinite(vehicle.pathRadius));
+ go(.55,0,1,-1);go(3);
+ assert(Math.abs(vehicle.rate)<.01&&vehicle.rack===0);
+}
 init(52);obstacle(0,-10,.28,scene);go(.45);report('52m/s impact',vehicle.z,speed);assert(vehicle.z>-8&&speed<.05);
 `;
 new Function('T','assert',prefix+code.replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);

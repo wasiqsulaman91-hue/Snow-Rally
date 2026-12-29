@@ -10,6 +10,7 @@ await p.addInitScript(()=>{
  const old=AudioNode.prototype.connect;
  AudioNode.prototype.connect=function(...args){
    const result=old.apply(this,args);
+   if(this instanceof GainNode&&args[0] instanceof BiquadFilterNode&&args[0].frequency.value===3300)probe.hiss=this;
    if(this instanceof OscillatorNode)probe.whine=this;
    if(args[0]===this.context.destination){
      probe.meter=this.context.createAnalyser();old.call(this,probe.meter);
@@ -34,6 +35,17 @@ const speed=()=>p.evaluate(()=>Number(document.querySelector('#speed').textConte
 await wait(1750);await shot('menu');await press('w');assert.equal(await speed(),0);
 assert.equal(await audio(),null);await p.click('#dry');await wait(700);await shot('asphalt');
 await p.click('#play');await wait(1250);const idle=await audio();assert(idle.peak>0);console.log('idle',idle);
+for(const key of ['ShiftLeft','ShiftRight']){
+  await p.keyboard.down('w');await p.keyboard.down(key);
+  await p.waitForFunction(()=>document.querySelector('#injection').textContent==='ACTIVE',null,{timeout:4500});
+  await wait(1350);assert(parseInt(await p.innerText('#charge'))<100);
+  const boosted=await audio();assert(boosted.peak>0);console.log(key,boosted);
+  assert(await p.evaluate(()=>probe.hiss.gain.value>.001));
+  await shot('nitro');
+  await p.keyboard.up(key);await p.keyboard.up('w');await wait(350);
+  assert(await p.evaluate(()=>probe.hiss.gain.value<.005));
+  assert.notEqual(await p.innerText('#injection'),'ACTIVE');await press('r');await wait(400);
+}
 await press('F3');await p.keyboard.down('w');
 await p.waitForFunction(()=>+document.querySelector('#speed').innerText>=102,null,{timeout:22000});
 // Both crossings should show an intermediate FOV before settling at 75 degrees.
