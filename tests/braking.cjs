@@ -25,17 +25,27 @@ function go(t,g=0,b=0,r=0,hand=false){
   assert(Number.isFinite(vehicle.yaw+vehicle.rate+speed));
 }
 const report=(label,...args)=>console.log(label,...args.map(x=>+x.toFixed(5)));
-console.log('surface,kmh,distance_m,seconds,peak_g,mean_g,front_peak_Nm_each,rear_peak_Nm_each,max_slip,abs_fraction,mu,brake_turn_yaw_deg')
-for(const rain of [0,1])for(const k of [60,80,100,120,140,160,180,200,250]){
+console.log('surface,kmh,distance_m,seconds,to30_s,peak_g,mean_g,front_peak_Nm_each,rear_peak_Nm_each,max_slip,abs_fraction,mu,brake_turn_yaw_deg')
+for(const rain of [0,1])for(const k of [60,80,100,120,140,150,160,180,200,250]){
  const setup=()=>{init(k/3.6);U.powder.value=rain;vehicle.grip=rain?.55:1.2};setup();
- let d=0,n=0,pk=0,f=0,r=0,sl=0,abs=0;
+ let to30=0,d=0,n=0,pk=0,f=0,r=0,sl=0,abs=0;
  while(speed>.035&&n<4000){
-  const v=speed;physics(tick,0,1,0);n++;d+=tick*(speed+v)*.5;
+  if(!to30&&speed<=30/3.6)to30=n*tick;const v=speed;physics(tick,0,1,0);n++;d+=tick*(speed+v)*.5;
   if(v>3){pk=Math.max(pk,(v-speed)/tick/9.81);sl=Math.max(sl,...wheels.map(w=>Math.abs(w.spinSlip)))}
   f=Math.max(f,wheels[0].measured);r=Math.max(r,wheels[1].measured);abs+=+vehicle.abs;
  }
- assert(n<4000&&!vehicle.reverse);if(vehicle.capacity!==undefined){assert(pk<1.25&&sl<.17&&f>0&&r>0);assert(k!==100||d<(rain?90:40))}const mu=wheels[0].mu;setup();go(.7,1,1,.5);
- console.log([rain?'rain':'dry',...[k,d,n*tick,pk,k/3.6/(n*tick)/9.81,f,r,sl,abs/n,mu,vehicle.yaw*57.296].map(x=>+x.toFixed(4))].join(','));
+ assert(n<4000&&!vehicle.reverse);if(vehicle.capacity!==undefined){
+// The previous 1.25 g ceiling assumed the 1.2 longitudinal cap. Bound
+// peak deceleration by actual grip, aerodynamic load, drag and rolling loss.
+ const velocity=k/3.6,air=.5*1.225*spec.area*velocity**2/(spec.mass*9.81);
+ const ceiling=wheels[0].mu*(1+spec.cl*air)+spec.cd*air+.025;
+ assert(pk<ceiling&&sl<.17&&f>0&&r>0);
+ if(k===100){
+   assert(d<(rain?60:33));
+   assert(rain?to30>2:to30>=1.4&&to30<=2);
+ }
+ }const mu=wheels[0].mu;setup();go(.7,1,1,.5);
+ console.log([rain?'rain':'dry',...[k,d,n*tick,to30,pk,k/3.6/(n*tick)/9.81,f,r,sl,abs/n,mu,vehicle.yaw*57.296].map(x=>+x.toFixed(4))].join(','));
 }
 `;
 new Function('T','assert',prefix+code.replace('b.brakeTorque+=serviceNm','w.measured=serviceNm;b.brakeTorque+=serviceNm').replace(/function surfaceAt[\s\S]*?(?=function contactHeight)/,'function surfaceAt(x,z){return {s:0,d:-z,m:-z,rx:1,rz:0}}\n')+test)(T,assert);
