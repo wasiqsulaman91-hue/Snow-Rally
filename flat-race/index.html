@@ -106,7 +106,7 @@ body:not(.driving) #event,body:not(.driving) #results{display:none}
 <label><input id="mute" type="checkbox">Mute</label>
 <label><input style="width:93px" type="range" min="0" max="1" step=".01" value="0.66" id="master">Master</label>
 <label><input style="width:93px" type="range" min="0" max="1" step=".01" value="0.84" id="engine">Engine</label>
-<label><input style="width:93px" type="range" min="0" max="1" step=".01" value="0.72" id="environment">Environment</label><label>Drift assistance <input id="assistLevel" type="range" min="0" max="1" step=".05" value="1"></label></fieldset><nav></nav></details>
+<label><input style="width:93px" type="range" min="0" max="1" step=".01" value="0.72" id="environment">Environment</label><label>Drift assistance <input id="assistLevel" type="range" min="0" max="1" step=".05" value="1"></label><label><input style="width:93px" type="range" min="0" max="1" step=".01" value=".75" id="tires">Tires</label><label><input style="width:93px" type="range" min="0" max="1" step=".01" value=".75" id="nitroMix">Nitro</label><label><input style="width:93px" type="range" min="0" max="1" step=".01" value=".75" id="opponentMix">Opponents</label></fieldset><label>Player motion blur<select id="playerBlur"><option value="0">Off</option><option value="0.5">Low</option><option selected value="1">Medium</option><option value="1.55">High</option></select></label><nav></nav></details>
 <div class="help"><strong>CONTROLS</strong> · F3 telemetry<br><strong>W S</strong> &nbsp; Throttle / brake / reverse &nbsp; · &nbsp; <strong>A D</strong> &nbsp; Steer<br>Arrow keys also work &nbsp; · &nbsp; <strong>Space</strong> &nbsp; Handbrake<br><strong>Shift</strong> + throttle &nbsp; Nitro<br><strong>Q</strong> Ignition · <strong>C</strong> Camera · <strong>Esc</strong> &nbsp; Pause &nbsp; · &nbsp; <strong>R</strong> &nbsp; Restart &nbsp; · &nbsp; <strong>F3</strong> &nbsp; Telemetry</div>
 </div><div id="caption" class="homeOnly">ASH / 71<small>SUPERCHARGED V8 &nbsp; / &nbsp; RWD</small></div></div><div id="veil"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.185.0/examples/jsm/"}}</script>
@@ -182,7 +182,7 @@ const WORDS = [
   {name:'Wheel spray', on:true, set(on){spray.visible=on; born.fill(-100)}},
   {name:'Light shafts', on:true, set(on){volume.enabled=on; woods.visible=on; lamps.forEach(l=>l.visible=on)}},
   {name:'Skin scattering',on:true,set(on){scattering.value=+on}},
-  {name:'Motion blur', on:true, set(on){blur.enabled=on; historyValid=false}},
+  {name:'Motion blur', on:true, set(on){blurSwitch=on; historyValid=false}},
   {name:'Film grade', on:true, set(on){grade.enabled=on;bloom.enabled=on; lighting()}},
   {name:'Wet asphalt', on:true, set(on){U.powder.value=+on}},
   {name:'Terrain', on:true, set(on){hills=on;mountains.visible=on;rebuild()}},
@@ -1287,8 +1287,6 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
   // A rolling tyre needs L/R = tan(rack). At speed, v²/R is limited by
   // grip. Include the front slip needed to develop cornering force.
   const rawTurn=turn;
-  b.button=T.MathUtils.damp(b.button,turn,turn?25:14,h);
-  if(turn)turn=mix(Math.sign(turn)*Math.min(Math.abs(turn),Math.abs(b.button)),turn,fade(14.5,17.6,Math.abs(forward)));
   const lock=spec.lock*Math.PI/180, pace=Math.abs(forward);
   const v2=Math.max(1,forward*forward);
   const cornerLimit=Math.atan(wheelbase*b.grip*9.81*(1.04+.28*fade(5.5,10,pace))/v2)+b.grip*0.008;
@@ -1300,7 +1298,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
   const response=turn===0?.08:spec.ratio/14*mix(mix(.05,.04,fade(3,5,pace)),.045,fade(14.5,17.6,pace));
   // Follow the front contact's rolling direction as the chassis starts to turn.
   // Over-locking at turn-in scrubs speed without generating more lateral force.
-  const rollingAngle=Math.atan2(Math.sign(forward)*(side+b.rate*wheelbase*.5),Math.max(1,pace));
+  const rollingAngle=Math.atan2(Math.sign(forward)*(side+b.rate*wheelbase*(1-spec.balance)),Math.max(1,pace));
   const bite=Math.max(0,Math.sign(turn)*rollingAngle)+0.24*Math.sqrt(b.grip);
   const tracking=fade(.8,2.3,pace)*(1-fade(8,13,pace));
   const low=Math.sign(turn)*mix(requested,Math.min(bite+counter,requested),tracking);
@@ -1316,8 +1314,10 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
   const normal=!hand&&!b.sliding&&!b.powerSlide&&b.assist<.01;
   const frontC=sport&&normal?mix(spec.fc*.82941,spec.fc,fast*fade(1.2,1.42,b.grip)):spec.fc*.82941, rearC=spec.rc;
   const loadScale=mass*g*.25;
-  const transferLoss=Math.abs(b.ax)*2*cg/(wheelbase*9.81);
-  const fraction=Math.min(mix(.83,.96,fade(.83,1.2,b.grip))*(1-transferLoss),.96-.30*b.service);
+  // Lateral acceleration capacity. Weight transfer redistributes load, it does
+  // not remove it. Reserve grip for braking once, based on pedal state.
+  const peak=mix(.86,.967,fade(.83,1.2,b.grip));
+  const fraction=peak*Math.sqrt(1-(.72*b.service)**2);
   const desired=fraction*Math.abs(turn);
   const curvature=Math.min(Math.tan(lock)/wheelbase,desired*g/v2);
   b.requested=mix(Math.tan(low)/wheelbase,Math.sign(turn)*curvature,fast);
@@ -1413,7 +1413,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
   }
   // Limit the initial rack slew on a digital tap without changing sustained lock.
   b.previousRack=b.rack;
-  const slew=mix(3.9,1.30,fade(12,31,pace))+3*fade(.06,.25,Math.abs(b.drift));
+  const slew=mix(5.8,1.30+1.2*fade(.022,.048,Math.abs(b.rack)),fade(12,31,pace))+3*fade(.06,.25,Math.abs(b.drift));
   const step=(b.target-b.rack)*(-Math.expm1(-h/(b.powerSlide?.04:response)));
   b.rack+=turn?clamp(step,-h*slew,h*slew):step;
   if(turn===0&&Math.abs(b.rack)<.00035)b.rack=0;
@@ -1431,7 +1431,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
   // Limited-slip differential transfers torque from the spinning inside
   // wheel to its loaded partner. The two coupling torques cancel.
   const bias=b.powerSlide?clamp(spec.diff*(wheels[1].omega-wheels[3].omega),-.4*torque,.4*torque):0;
-  b.axleNm=delivered;b.frontFy=b.rearFy=b.util=0;
+  b.requestNm=0;b.axleNm=delivered;b.frontFy=b.rearFy=b.util=0;
   b.impact*=Math.exp(-h*22);
   let fx=-air*spec.cd*forward*Math.abs(forward),fy=-.8*side*Math.abs(side),moment=0;
   // Resolve gravity along the grade in the car frame.
@@ -1480,21 +1480,26 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
     const demandNm=2*pressure*rotor.area*(.43-.09*fade(790,1100,w.temperature))*rotor.arm;
     const slipSpeed=Math.max(2,Math.abs(along));
     const slip=Math.atan2(cross,slipSpeed);
-    const cornering=fade(.01,.13,Math.abs(slip)/Math.max(.15,mu));
+
     // Preserve the original longitudinal limits for drive and ABS.
     const absMu=verge?mu:mix(1.02,.68,wet);
     // Brake slip relative to travel, with a per-contact pressure release and reapply cycle.
     // Contact law has 64 kN per unit of slip up to the friction circle.
-    const targetSlip=clamp(grip/64000,.10,spec.abs);
-    const brakingSlip=-Math.sign(along)*w.spinSlip;
+    b.requestNm+=demandNm;
+    // Infer lateral demand from the same nonlinear curve used below.
+    const running=mix(rearWheel?76000:54000,rearWheel?rearC:frontC,fade(9,17,pace)*(1-b.lock));
+    const stiffness=mix(rearWheel?83000:95000,running,fade(3,9,pace))*Math.sqrt(Math.max(.1,load/4390));
+    const lateralShare=Math.min(.72,Math.tanh(stiffness*Math.abs(slip)/grip));
+    const capacity=grip*Math.sqrt(1-lateralShare*lateralShare);
+    // The caliper also decelerates the rotating wheel. Solve the implicit
+    // longitudinal spring for the pressure that reaches the slip knee.
+    const targetSlip=Math.min(spec.abs,capacity/64000);
+    const brakingSlip=Math.max(0,-Math.sign(along)*w.spinSlip);
     const error=targetSlip-brakingSlip;
     if(!b.service||park>.08||Math.abs(along)<1.5)w.modulator=1;
-    else w.modulator=clamp(w.modulator+h*clamp(error*140,-18,3),.23,1);
-    const lateralUse=Math.max(cornering,fade(.06,.53,Math.abs(b.ay)/g),Math.abs(turn)*fade(12,26,pace));
-    const reserve=mix(rearWheel?.94:.96,rearWheel?.25:.64,lateralUse);
-    const absLimit=grip*radius*reserve;
+    else w.modulator=clamp(w.modulator+h*clamp(error*90+.28,-16,5),.28,1);
+    const absLimit=capacity*radius+wheelI*Math.min(18,Math.max(0,-b.ax*Math.sign(along)))/radius;
     const regulated=Math.min(demandNm,absLimit)*w.modulator;
-    // Limit service impulse to the contact momentum left in this step.
     const serviceNm=Math.min(regulated,Math.abs(along)*(mass*radius*.25+wheelI/radius)/h);
     w.caliper=serviceNm;
     const heat=.86*serviceNm*Math.abs(w.omega);
@@ -1505,23 +1510,18 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
     const impulse=handTorque*h/wheelI;
     const used=clamp(omega,-impulse,impulse);omega-=used;
     // Solve the caliper and road reaction together, including at walking pace.
-    omega-=Math.sign(along)*serviceNm*h/wheelI;
+    // Limit service impulse to rolling direction, including contact reaction.
+    const rotation=Math.abs(omega)>.001?Math.sign(omega):Math.sign(along);
+    omega-=rotation*serviceNm*h/wheelI;
     const longitudinal=(omega*radius-along)/(h*radius*radius/wheelI+slipSpeed/64000);
     w.slip=slip;w.mu=mu;w.load=load;
     // Strong initial bite at parking speeds, with more rear reserve at speed.
     // Build lateral force at lower slip on fast bends. Preserve the handbrake curve.
-    const running=mix(rearWheel?76000:54000,rearWheel?rearC:frontC,fade(9,17,pace)*(1-b.lock));
-    const stiffness=mix(rearWheel?83000:95000,running,fade(3,9,pace))
-      *Math.sqrt(Math.max(.1,load/4390));
-    // Locked wheels oppose the velocity at the contact. A rolling tyre builds
-    // lateral force from its slip angle, sharing the same friction circle.
-    // Combined slip at the driven contact. As the tread outruns the road,
-    // resolve friction primarily along the relative contact velocity.
     const spinning=rearWheel&&b.powerSlide?fade(.009,.106,w.spinSlip)*(spec.id?1-.75*fade(.175,.32,Math.abs(b.drift)):1):0;
     const lateralForce=-grip*(1-.68*spinning)*(1-(rearWheel?.07:.04)*fade(.12,.52,Math.abs(w.slip)))*Math.tanh(stiffness*w.slip/grip);
     const available=grip*Math.sqrt(Math.max(0,1-(lateralForce/grip)**2));
     const wheelspin=rearWheel&&b.powerSlide?mix(.78,.27,fade(.16,.43,Math.abs(b.drift))):.25;
-    const budget=Math.max((b.braking?.68:wheelspin)*grip,available);
+    const budget=Math.max((b.braking?.694:wheelspin)*grip,available);
     const driveBudget=b.service>.01||spec.id?budget:Math.min(budget,load*absMu);
     const demand=clamp(longitudinal,-driveBudget,driveBudget);
     const sliding=park*fade(.05,.8,Math.abs(w.spinSlip))*fade(.8,3.5,Math.abs(along));
@@ -1541,7 +1541,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
     // Use only remaining caliper impulse against contact reaction.
     const free=omega-traction*radius*h/wheelI;
     const spare=Math.max(0,impulse-Math.abs(used));
-    w.omega=park>.08?free-clamp(free,-spare,spare):rearWheel&&b.powerSlide?free:rolling;
+    w.omega=park>.08?free-clamp(free,-spare,spare):b.braking?(Math.sign(along)*Math.max(0,free*Math.sign(along))):rearWheel&&b.powerSlide?free:rolling;
     w.spinSlip=(w.omega*radius-along)/Math.max(slipSpeed,Math.abs(w.omega*radius));
     w.power=Math.abs(traction*(w.omega*radius-along))+Math.abs(corner*cross);
     w.scrub=clamp(Math.abs(w.spinSlip)*.79+Math.abs(w.slip)*2.8,0,1)*fade(1,6,speed);
@@ -1552,7 +1552,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false,actor=null){
     if(!actor&&U.press.value&&speed2>.01&&Math.abs(c.s)<9&&depth<.006)stamp(c.d,c.s,fade(.18,.74,w.scrub));
   }
   b.grip=gripSum*.25;
-  b.ax=T.MathUtils.damp(b.ax,clamp(fx/mass,-13,13),9,h);
+  b.ax=T.MathUtils.damp(b.ax,clamp(fx/mass,-18,18),9,h);
   b.ay=T.MathUtils.damp(b.ay,fy/mass,9,h);
   b.vx+=(sn*fx+cs*fy)*h/mass;b.vz+=(-cs*fx+sn*fy)*h/mass;
   b.rate+=moment*h/inertia;
@@ -2205,25 +2205,105 @@ volume.render=(r,...args)=>{
   r.setRenderTarget(halfLight);shafts.render(r);composite(r,...args);
 };
 composer.addPass(volume);
+// Player-only visibility and identity. IDs 2..5 are rotating assemblies.
+const playerMask=new T.WebGLRenderTarget(1,1,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,format:T.RGBAFormat});
+const markPlayer=new T.ShaderMaterial({
+  uniforms:{surfaceId:uniform(0),worldDepth:uniform(zCopy.texture)},
+  vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`uniform sampler2D worldDepth;uniform float surfaceId;
+    void main(){
+      float z=texelFetch(worldDepth,ivec2(gl_FragCoord.xy),0).r;
+      if(abs(gl_FragCoord.z-z)>0.000003)discard;
+      gl_FragColor=vec4(surfaceId/255.,0.,0.,1.);
+    }`
+});
+markPlayer.onBeforeRender=(r,s,c,g,o)=>{
+  markPlayer.uniforms.surfaceId.value=o.userData.motionId||0;
+  markPlayer.uniformsNeedUpdate=true;
+};
+const wheelView=wheels.map(()=>new T.Matrix4()),oldHub=wheels.map(()=>new T.Matrix4());
+const rollArc=new Float32Array(4);
+const strength=document.getElementById('playerBlur');
+let blurSwitch=true,lastModel=-1;
+function playerExposure(dt){
+  const amount=blurSwitch&&!inside&&mode==='driving'&&dt>0?+strength.value:0;
+  const intensity=fade(40,100,speed*3.6)*(.12+.88*fade(60,240,speed*3.6));
+  const valid=historyValid&&lastModel===spec.id;
+  lastModel=spec.id;
+  vehicle.motion=amount*intensity;
+  blur.enabled=vehicle.motion>.001&&valid;
+  const shutter=Math.min(.8,amount*.5,1/(48*Math.max(dt,.001)));
+  blur.uniforms.shutter.value=shutter;
+  blur.uniforms.intensity.value=vehicle.motion;
+  wheels.forEach((w,i)=>{
+    wheelView[i].copy(w.hub.matrixWorld).invert();
+    rollArc[i]=clamp(w.omega*dt*shutter,-2.6,2.6);
+  });
+  if(!blur.enabled)return;
+  if(playerMask.width!==zCopy.width||playerMask.height!==zCopy.height)playerMask.setSize(zCopy.width,zCopy.height);
+  const setId=(o,id)=>{
+    if(!o.isMesh)return;
+    o.layers.enable(19);
+    o.userData.motionId=o.material===rear||o.material===head||o.material.transparent?0:id;
+  };
+  body.traverseVisible(o=>setId(o,1));
+  wheels.forEach((w,i)=>w.spin.traverseVisible(o=>setId(o,i+2)));
+}
+const identityPass=new Pass();
+identityPass.needsSwap=false;
+identityPass.render=r=>{
+  if(!blur.enabled)return;
+  const aiVisible=opponents.visible;opponents.visible=false;
+  const mask=camera.layers.mask,bg=scene.background,override=scene.overrideMaterial;
+  const clear=r.getClearColor(new T.Color()),alpha=r.getClearAlpha(),shadow=r.shadowMap.autoUpdate;
+  try{
+    camera.layers.set(19);scene.background=null;scene.overrideMaterial=markPlayer;
+    r.shadowMap.autoUpdate=false;r.setClearColor(0,0);r.setRenderTarget(playerMask);r.clear();
+    r.render(scene,camera);
+  }finally{
+    opponents.visible=aiVisible;camera.layers.mask=mask;scene.background=bg;scene.overrideMaterial=override;
+    r.setClearColor(clear,alpha);r.shadowMap.autoUpdate=shadow;
+  }
+};
+composer.addPass(identityPass);
 const blur=new ShaderPass(screen(`
-  uniform mat4 previousVP,previousCar;uniform float shutter;
-  bool vehicle(vec3 q){return all(lessThan(abs(q-vec3(0,.75,0)),vec3(1.12,.94,2.54)));}
+  uniform sampler2D ids;
+  uniform mat4 previousVP,previousCar,wheelView[4],oldHub[4];
+  uniform float shutter,intensity,rollArc[4];
+  int tag(vec2 p){return int(texture2D(ids,p).r*255.+.5);}
   void main(){
-    vec3 p=world(vUv),local=(carInv*vec4(p,1.)).xyz;
-    bool body=vehicle(local);
-    vec4 prior=previousVP*(body?previousCar*vec4(local,1.):vec4(p,1.));
-    vec2 delta=.5+.5*prior.xy/max(.001,prior.w)-vUv;
-    delta*=shutter;
-    delta*=min(1.,.08/max(.00001,length(delta)));
-    vec3 sum=texture2D(tDiffuse,vUv).rgb;
-    float total=1.;
-    if(length(delta)>.0003)for(int i=1;i<${preset.blur};i++){
-      vec2 uv=vUv+delta*(float(i)/${preset.blur-1}.);
-      if(vehicle((carInv*vec4(world(uv),1.)).xyz)!=body)continue;
-      sum+=texture2D(tDiffuse,uv).rgb;total++;
+    vec4 base=texelFetch(tDiffuse,ivec2(gl_FragCoord.xy),0);
+    int id=tag(vUv);
+    if(id==0){gl_FragColor=base;return;}
+    vec3 p=world(vUv);
+    bool rim=id>1;
+    int j=max(0,id-2);
+    vec4 local=(rim?wheelView[j]:carInv)*vec4(p,1.);
+    vec4 prev=previousVP*(rim?oldHub[j]:previousCar)*local;
+    vec2 delta=(.5+.5*prev.xy/max(.001,prev.w)-vUv)*shutter;
+    vec2 size=vec2(textureSize(ids,0));
+    // A small cinematic radial component keeps the subject legible when
+    // chase-camera translation cancels most of its measured displacement.
+    if(!rim)delta+=normalize(vUv-vec2(.5,.38)+vec2(.00001))*1.8*intensity/size;
+    delta*=min(1.,(rim?6.:3.)/max(.001,length(delta*size)));
+    vec3 sum=base.rgb;float count=1.;
+    for(int i=1;i<${preset.blur};i++){
+      float t=float(i)/${preset.blur-1}.;
+      vec2 uv=vUv+t*delta;
+      if(rim){
+        float a=rollArc[j]*t;
+        vec4 q=local;
+        q.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*q.yz;
+        vec4 arc=previousVP*oldHub[j]*q;
+        uv+=.5*(arc.xy/max(.001,arc.w)-prev.xy/max(.001,prev.w));
+      }
+      uv=(floor(uv*size)+.5)/size;
+      if(tag(uv)!=id||distance(world(uv),p)>(rim?.82:.32))continue;
+      sum+=texture2D(tDiffuse,uv).rgb;count++;
     }
-    gl_FragColor=vec4(sum/total,1.);
-  }`,{previousVP:uniform(previousVP),previousCar:uniform(previousCar),shutter:uniform(1)}));
+    gl_FragColor=vec4(mix(base.rgb,sum/count,min(rim?.94:.58,intensity*(rim?2.:.75))),base.a);
+  }`,{ids:uniform(playerMask.texture),wheelView:uniform(wheelView),oldHub:uniform(oldHub),rollArc:uniform(rollArc),
+    previousVP:uniform(previousVP),previousCar:uniform(previousCar),shutter:uniform(0),intensity:uniform(0)}));
 composer.addPass(blur);
 // Only OutputPass encodes sRGB.
 // Time-stamped wet marks remain on the same road mesh after the water drains.
@@ -3259,19 +3339,22 @@ function inspectDrive(dt){
     'Curve 1/m  '+b.requested.toFixed(5)+' / '+(1/b.pathRadius).toFixed(5),
     'Slip ratio '+wheels.map(w=>(w.spinSlip||0).toFixed(2)).join(' '),
     'Slide      '+(b.sliding?'DRIFT':'off')+' counter '+(b.input*b.drift>0?b.input:0),
-    'Park Nm    '+Math.round(3250*b.lock),
+    'Park Nm    '+Math.round(spec.park*b.lock),
     'Torque     '+Math.round(b.torque)+' Nm',
     'Gas/brake  '+Math.round(b.gas*100)+' / '+Math.round(b.service*100)+'%',
     'Brake key  '+(b.brakeDown?'ON':'off')+'  ABS '+(b.abs?'ON':'off'),
     'Caliper Nm '+wheels.map(w=>Math.round(w.caliper)).join(' '),
     'Disc °C    '+wheels.map(w=>Math.round(w.temperature)).join(' '),
-    'Bias F/R   66 / 34  '+(-b.ax/9.81).toFixed(2)+' g',
-    'Rim target '+clamp(14*b.target*deg,-540,540).toFixed(1)+'°',
+    'Decel      '+(-b.ax/9.81).toFixed(2)+' g',
+    'Rim target '+clamp(spec.ratio*b.target*deg,-540,540).toFixed(1)+'°',
     'Road 1/m   '+b.bend.toFixed(4),
     'Need/avail '+b.need.toFixed(1)+' / '+b.capacity.toFixed(1)+' m/s²',
     'Assist     '+(100*b.assist).toFixed(0)+'%  '+(b.correction*deg).toFixed(2)+'°',
     'Drift goal '+(b.betaGoal*deg).toFixed(1)+'°',
     'Mirrors    '+(inside?mirrorHz.toFixed(1)+' Hz '+mirrorCost.toFixed(1)+' ms CPU':'off'),
+    'Request Nm '+Math.round(b.requestNm||0),
+    'Engine load '+Math.round(100*b.torque/spec.nm)+'%',
+    'Layer/rate '+(b.audioLayer||'—')+'  blur '+Math.round(100*(b.motion||0))+'%',
     'Brake Nm   '+Math.round(b.brakeTorque),
     'Brake N    '+Math.round(b.brakeForce),
     'Stop path  '+b.stopDistance.toFixed(2)+' m',
@@ -3305,6 +3388,12 @@ function inspectDrive(dt){
 // Pulse synthesis. One complete four-stroke cycle spans two crank turns.
 // Each bank excites a different pair of damped pipe modes and collector.
 function motorBuffer(ctx,rpm,c=spec){
+  // Estimated displacement, collector delay (ms), reflected amplitude, combustion jitter.
+  const [litres,delay,echo,jitter]=({
+    0:[7.2,6.7,.43,.09],1:[8,3.4,.16,.012],6:[4.6,2.3,.32,.021],
+    8:[1.6,1.85,.19,.035],10:[6.6,4.6,.29,.058],11:[3.8,2.9,.26,.032],
+    12:[5.2,3.2,.41,.024],13:[6.2,5.5,.35,.063]
+  })[c.id];
   const sr=24000,cycles=Math.max(3,Math.round(rpm/200)),n=Math.round(sr*120*cycles/rpm);
   const pcm=ctx.createBuffer(2,n,sr),heat=rpm/c.red;
   for(let channel=0;channel<2;channel++){
@@ -3314,7 +3403,8 @@ function motorBuffer(ctx,rpm,c=spec){
       const twin='CD'.includes(bank)?1:0;
       const pan=channel?side:-side;
       const lag=side*(c.whine?6:12)+11*twin+Math.sin(i*5.91)*2*(1-heat);
-      const onset=Math.round(n*i/(cycles*c.cyl)+lag);
+      const cycleNoise=Math.sin((i+1)*78.233+c.id*33.11);
+      const onset=Math.round(n*i/(cycles*c.cyl)+lag+cycleNoise*jitter*(1-heat)*190);
       const shape=1+.036*side+.067*twin;
       const bass=c.exhaust*shape*(1+.23*heat),pipe=(c.intake+side*13)*(1+.09*heat);
       const level=(1+.19*pan+.09*Math.sin(i*17))*(.52+.31*heat);
@@ -3324,7 +3414,10 @@ function motorBuffer(ctx,rpm,c=spec){
           +.56*Math.sin(tau*pipe*t)*Math.exp(-1.42*c.decay*t)
           +(.18+heat*.5)*Math.sin(tau*(pipe*2.13+pan*27)*t)*Math.exp(-2.38*c.decay*t)
           +heat*.29*Math.sin(tau*(pipe*4.3+98*twin)*t)*Math.exp(-431*t);
-        data[(onset+j+n)%n]+=pulse*level;
+        const bark=Math.exp(-t*(520+200/(litres/c.cyl)))*Math.sin(t*tau*(780+pipe*1.8-4100*t));
+        const impulse=(pulse+bark*(.33+.74*heat))*(1+cycleNoise*jitter)*level;
+        data[(onset+j+n)%n]+=impulse;
+        data[(onset+j+n+Math.round(delay*24*(1+pan*.05)))%n]-=echo*impulse;
       }
     }
     let peak=.01,mean=0;
@@ -3358,20 +3451,64 @@ function createSound(ctx){
   const master=bus(enclosure),engine=bus(master),road=bus(master);
   const smooth=(p,v,h=.045)=>p.setTargetAtTime(v,ctx.currentTime,h);
   const filter=(to,type,f,q)=>{const a=ctx.createBiquadFilter();a.type=type;a.frequency.value=f;a.Q.value=q;a.connect(to);return a};
-  const intake=filter(engine,'lowpass',660,.58);
+
   const noise=ctx.createBuffer(1,96000,24000),samples=noise.getChannelData(0);
   for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
   function loop(buffer,to){
     const gain=bus(to),src=ctx.createBufferSource();src.buffer=buffer;
     src.loop=true;src.connect(gain);src.start(0,buffer===noise?Math.random()*3:0);
-    return {volume:gain.gain,pitch:src.playbackRate};
+    return {source:src,volume:gain.gain,pitch:src.playbackRate};
   }
-  const boost=bus(engine),blower=ctx.createOscillator();
+const tireBus=bus(master),nitroBus=bus(master),competitors=bus(master);
+  const cabin=filter(engine,'peaking',spec.intake*.83,.82);
+  const induction=loop(noise,filter(cabin,'bandpass',spec.intake*2,2.6));
+  const gearbox=ctx.createOscillator(),gearVolume=bus(cabin);
+  gearbox.connect(gearVolume);gearbox.start();
+  const exhaust=filter(engine,'peaking',spec.exhaust,1.15);
+  const exhaustGain=bus(exhaust);
+  const turboAir=loop(noise,filter(engine,'bandpass',2400,3));
+  let spool=0;
+  // Web Audio listener at the origin. Transform opponents to listener space.
+  const voices=new Map(),clips=new Map();
+  function traffic(b){
+    for(const [a,v] of voices)if(!field.includes(a)||Math.hypot(a.b.x-b.x,a.b.z-b.z)>112){
+      smooth(v.gain.gain,0,.035);
+      for(const l of v.layers)l.source.stop(ctx.currentTime+.25);
+      voices.delete(a);
+    }
+    for(const a of field){
+      if(!a.i)continue;
+      const o=a.b,c=a.c,dx=o.x-b.x,dz=o.z-b.z,d=Math.max(.5,Math.hypot(dx,dz));
+      if(d>112)continue;
+      let v=voices.get(a);
+      if(!v){
+        const p=ctx.createPanner();p.panningModel='equalpower';p.refDistance=6;p.rolloffFactor=1.35;
+        p.connect(competitors);
+        const gain=bus(p);
+        if(!clips.has(c.id))clips.set(c.id,[c.idle,c.red*.39,c.red*.82].map(r=>({r,pcm:motorBuffer(ctx,r,c)})));
+        const layers=clips.get(c.id).map(({r,pcm})=>({...loop(pcm,gain),r}));
+        v={gain,layers,p};voices.set(a,v);
+      }
+      const yaw=-Math.atan2(camera.matrixWorld.elements[8],camera.matrixWorld.elements[10]);
+      const sn=Math.sin(yaw),cs=Math.cos(yaw);
+      smooth(v.p.positionX,dx*cs+dz*sn);smooth(v.p.positionZ,dz*cs-dx*sn);
+      const closing=((b.vx-o.vx)*dx+(b.vz-o.vz)*dz)/d;
+      const doppler=343/(343-clamp(closing,-98,98));
+      smooth(v.gain.gain,(1-fade(75,110,d))*fade(100,650,o.rpm)*(.13+.24*o.gas));
+      v.layers.forEach((l,i)=>{
+        const next=v.layers[i+(o.rpm>l.r?1:-1)];
+        const f=next?clamp((o.rpm-l.r)/(next.r-l.r),0,1):0;
+        smooth(l.volume,Math.cos(f*Math.PI/2));smooth(l.pitch,clamp(o.rpm/l.r*doppler,.38,2.65));
+      });
+    }
+  }
+  let lastAudio=ctx.currentTime;
+  const intake=filter(exhaustGain,'lowpass',660,.58);const boost=bus(engine),blower=ctx.createOscillator();
   blower.type='sine';blower.connect(boost);blower.start();
   const motor=ctx.createOscillator(),inverter=bus(engine);
   motor.connect(inverter);motor.start();
   const bands=[spec.idle,.24*spec.red,.43*spec.red,.65*spec.red,.85*spec.red,spec.red].map(r=>({...loop(motorBuffer(ctx,r),intake),r}));
-  const wash=(type,f,q)=>loop(noise,filter(road,type,f,q));
+  const wash=(type,f,q)=>loop(noise,filter([910,1420,270].includes(f)?tireBus:road,type,f,q));
   const air=wash('lowpass',480,.7),rolling=wash('bandpass',910,.85),skid=wash('bandpass',1420,5),splash=wash('highpass',1800,.7),gravel=wash('lowpass',270,1);
   function burst(to,hz,volume,decay,delay=0){
     const src=ctx.createBufferSource(),tone=filter(to,'bandpass',hz,1),g=bus(tone);
@@ -3381,11 +3518,12 @@ function createSound(ctx){
     src.onended=()=>{src.disconnect();g.disconnect();tone.disconnect()};
   }
   const control=id=>document.getElementById(id);
-  const hiss=loop(noise,filter(engine,'bandpass',3300,.85));
+  const hiss=loop(noise,filter(nitroBus,'bandpass',3300,.85));
   let injecting=false;
   let muted=false,gear=0,armed=false,hit=0,water=0;
   function levels(){
     smooth(master.gain,muted||control('mute').checked?0:+control('master').value);
+    smooth(tireBus.gain,+control('tires').value);smooth(nitroBus.gain,+control('nitroMix').value);smooth(competitors.gain,+control('opponentMix').value);
     smooth(road.gain,+control('environment').value);smooth(engine.gain,+control('engine').value);
   }
   control('mixer').oninput=levels;levels();
@@ -3404,33 +3542,50 @@ function createSound(ctx){
     smooth(starter.volume,starting&&b.elapsed<.4?.26:0,.022);
     smooth(starter.pitch,.4+.44*fade(0,.38,b.elapsed));
     const rpm=Math.max(160,b.rpm),load=b.gas,rev=rpm/spec.red,run=spec.cyl?fade(150,740,b.rpm):0;
+traffic(b);
+    const effort=clamp(b.torque/spec.nm,0,1.4);
+    const coast=run*(1-load)*fade(.2,.64,rev);
+    smooth(cabin.gain,inside?6:-2,.12);
+    smooth(exhaust.gain,inside?-3:3,.12);
+    smooth(exhaustGain.gain,inside?.58:1,.11);
+    smooth(induction.volume,run*(.028+.26*effort+.08*coast));
+    smooth(induction.pitch,.63+rev*1.05);
+    smooth(gearbox.frequency,Math.min(6500,90+Math.abs(wheels[1].omega)*spec.finalDrive*2.85));
+    smooth(gearVolume.gain,run*fade(1,14,speed)*(inside?.018:.004)*(.35+effort+coast));
+    const turbo=spec.whine&&spec.id;
+    spool+=(effort*rev-spool)*(1-Math.exp(-Math.min(.15,ctx.currentTime-lastAudio)/(effort>spool?.26:.45)));
+    lastAudio=ctx.currentTime;
+    smooth(turboAir.volume,turbo?run*(.17*spool+.22*Math.max(0,spool-effort)):0);
+    smooth(turboAir.pitch,.64+spool*1.47);
+    const active=bands.reduce((a,c)=>Math.abs(c.r-rpm)<Math.abs(a.r-rpm)?c:a);
+    b.audioLayer=run?Math.round(active.r)+' rpm ×'+clamp(rpm/active.r,.35,3.6).toFixed(2):b.engine;
     smooth(enclosure.frequency,inside?3300:20000,.08);smooth(enclosure.Q,inside?2:.1);
     if(inside&&b.shifts>gear)burst(engine,720,.65,.105,.17);
     const power=b.extraKW/145;
     if(!muted&&injecting!==b.nitroActive){
       injecting=b.nitroActive;
-      if(injecting){burst(engine,4900,.54,.25);burst(engine,135,.86,.22)}
-      else burst(engine,1540,.32,.42);
+      if(injecting){burst(nitroBus,4900,.54,.25);burst(nitroBus,135,.86,.22)}
+      else burst(nitroBus,1540,.32,.42);
     }
     smooth(hiss.volume,muted?0:.19*power,.045);
     smooth(hiss.pitch,.76+rev*.56);
     smooth(motor.frequency,240+1450*rev+150*load);
     smooth(inverter.gain,spec.hybrid&&run?.028*(load+.23*b.blend):0);
-    smooth(blower.frequency,spec.whine*rpm/60+load*spec.intake,.065);
+    smooth(blower.frequency,turbo?750+spool*spec.intake*7:spec.whine*rpm/60+load*spec.intake,.065);
     smooth(boost.gain,!spec.cyl&&b.engine==="RUNNING"?.011+.052*load+.032*b.blend:spec.whine?run*rev*(.008+.077*load+.047*power):0,.06);
     smooth(intake.frequency,spec.intake*2+rev*2300+load*2850);
     for(let i=0;i<bands.length;i++){
       const a=bands[i],neighbor=bands[i+(rpm>a.r?1:-1)];
       const blend=neighbor?clamp(Math.log(rpm/a.r)/Math.log(neighbor.r/a.r),0,1):0;
       smooth(a.pitch,clamp(rpm/a.r,.35,3.6),.026);
-      smooth(a.volume,Math.cos(blend*Math.PI/2)*run*(.32+.21*rev+.31*load+.17*power)*(1-.46*Math.sin(Math.PI*b.shift/spec.shiftTime)));
+      smooth(a.volume,Math.cos(blend*Math.PI/2)*run*(.29+.17*rev+.16*load+.29*effort+.12*coast+.17*power)*(1-.46*Math.sin(Math.PI*b.shift/spec.shiftTime)));
     }
     if(b.shifts>gear)burst(engine,155,.9,.18);
     if(load>.76&&spec.cyl)armed=true;
     if(b.engine!=="RUNNING")armed=false;
     if(armed&&load<.48){
       armed=false;
-      if(rpm>3550&&!b.shift){
+      if([0,10,11,12,13].includes(spec.id)&&rpm>spec.red*.59&&!b.shift){
         burst(engine,246,.68,.146);burst(engine,380,.25,.09,.122);
       }
     }
@@ -3687,7 +3842,7 @@ function prepare(){
   for(const a of field.slice(1))for(const o of a.model.children)if(["paint","tail"].includes(o.userData.role))o.material.dispose();opponents.clear();raceLaps=+get('laps').value;skill=+get('level').value;
   get('results').hidden=get('event').hidden=true;grid();
   for(const a of field.slice(1)){
-    a.model=coach(a.c).clone();for(const part of a.model.children)part.position.z+=a.model.position.z;opponents.add(a.model);
+    a.model=coach(a.c).clone();for(const part of a.model.children)part.position.z+=a.model.position.z;a.model.traverse(o=>o.layers.disable(19));opponents.add(a.model);
     for(const obj of a.model.children){
       if(obj.userData.role==='paint'){obj.material=paint.clone();obj.material.color.set(colours[a.i])}
       if(obj.userData.role==='tail'){obj.material=rear.clone();a.tail=obj.material}
@@ -3806,7 +3961,7 @@ renderer.setAnimationLoop(now=>{
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).addScaledVector(U.evening.value?solar:new V(-.56,nightMode.value?.29:.32,.75).normalize(),205);
   shafts.material.uniforms.forest.value=fade(205,220,d)*(1-fade(420,435,d));
-  blur.uniforms.shutter.value=Math.min(.94,1/(48*Math.max(dt,.001)));
+  playerExposure(dt);
   grade.uniforms.tick.value=now%10000;
   wheelSnow(dt,d);sprayWater(dt);
   frameNo++;
@@ -3814,7 +3969,7 @@ renderer.setAnimationLoop(now=>{
   renderer.shadowMap.autoUpdate=shadowDirty||frameNo%(enhanced?2:4)===0;
   composer.render(dt);inspectDrive(elapsedFrame);
   shadowDirty=false;
-  previousVP.copy(vp);previousCar.copy(car.matrixWorld);historyValid=true;
+  previousVP.copy(vp);previousCar.copy(car.matrixWorld);wheels.forEach((w,i)=>oldHub[i].copy(w.hub.matrixWorld));historyValid=true;
 });
 </script>
 </html>

@@ -42,7 +42,7 @@ for(const rain of [0,1])for(const k of [60,80,100,120,140,150,160,180,200,250]){
  assert(pk<ceiling&&sl<.17&&f>0&&r>0);
  if(k===100){
    assert(d<(rain?60:33));
-   assert(rain?to30>2:to30>=1.4&&to30<=2);
+   assert(rain?to30>2:to30>=70/3.6/(9.81*ceiling)-tick&&to30<=2);
  }
  }const mu=wheels[0].mu;setup();go(.7,1,1,.5);
  console.log([rain?'rain':'dry',...[k,d,n*tick,to30,pk,k/3.6/(n*tick)/9.81,f,r,sl,abs/n,mu,vehicle.yaw*57.296].map(x=>+x.toFixed(4))].join(','));

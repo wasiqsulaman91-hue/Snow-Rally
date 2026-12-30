@@ -31,7 +31,7 @@ All seven derivatives are distributed under [CC BY 4.0](https://creativecommons.
 
 The old garage generated the non-Charger exteriors from one shared design. Each available entry now loads its own mesh and four wheel groups. AI cars use the same profile set. Unavailable entries retain their IDs but are disabled to avoid passing off substitute shapes. The missing builds are Jesko Attack, SF90, 765LT, Revuelto, Huayra BC, Nevera and two open-top references. The latter two could not be conclusively identified. The Charger is a customized muscle-car interpretation. The 918 has its roof installed. Project ONE is the concept model. The Huracán uses the Olsson custom body. Variant names come from the asset creators.
 
-The glass, leather, lights, trim, carbon, brake parts and clearcoat materials are game approximations. The cabin uses a shared structure and driver rig with adapted wheel geometry, vents, fascia, instrument treatment, mirror origin and seat placement. It is not a factory interior scan. Some source detail and textures were lost during mesh optimization. Skin uses an approximate warm scattering term, and the existing reprojection blur uses a 1/48 second shutter with a frame cap. Moving opponents do not have individual motion vectors. The grade uses a cool toe, warm highlights, saturation rolloff and lifted blacks.
+The glass, leather, lights, trim, carbon, brake parts and clearcoat materials are game approximations. The cabin uses a shared structure and driver rig with adapted wheel geometry, vents, fascia, instrument treatment, mirror origin and seat placement. It is not a factory interior scan. Some source detail and textures were lost during mesh optimization. Skin uses an approximate warm scattering term, and player-only reprojection uses a capped shutter. Opponents are excluded. The grade uses a cool toe, warm highlights, saturation rolloff and lifted blacks.
 
 ## Simulation tune
 
@@ -63,7 +63,11 @@ Procedural stereo synthesis uses firing events over two revolutions, different b
 | Huracán • Jon Olsson edition | 10 | no | 960/8500 | LRLRLRLRLR | 161/466 | 0.085 |
 | Chevrolet Corvette C8 Stingray | 8 | no | 680/6600 | RLRRLRLL | 96/239 | 0.109 |
 
-## Comparison protocol
+## Historical comparison before the braking revision
+
+See [handling validation](HANDLING.md) for updated results and player-only motion blur.
+
+### Comparison protocol
 
 Run node tests/vehicles.cjs from the repository. The dry, flat simulation runs at 120 Hz with full throttle for 90 s. Peak speed is the maximum observed during that run. Braking starts at 100 km/h. The 150 km/h steering test normalizes speed in the harness only and measures the last second of a four-second full-lock turn. The separate 90 km/h drift test uses a fixed handbrake and countersteer sequence. These are controlled game measurements. The high lateral acceleration and short stopping distances reflect aggressive tire tuning.
 
