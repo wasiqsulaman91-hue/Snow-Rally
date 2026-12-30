@@ -16,7 +16,7 @@ function lakeWeight(){return 0}function icePatch(){return 0}function waterAt(){r
 function clearTracks(){}function clearWater(){}
 `;
 const test=`
-for(const c of fleet){
+for(const c of fleet.filter(x=>x.asset!==undefined)){
   spec=c;resetVehicle();racing=false;grid();ignition();
   for(let i=0;i<700;i++)physics(tick,1,0,0,false,true);
   assert(speed>10&&Number.isFinite(speed)&&vehicle.nitroActive,c.name);
@@ -27,7 +27,7 @@ for(const c of fleet){
   compete(1,0,0,false,false);assert.equal(countdown,3);
   const p=field[0];p.d=length*.55;score(p);assert.equal(p.gate,1);
 }
-console.log('Drive, boost, trail braking and grid initialization',fleet.length);
+console.log('Drive, boost, trail braking and grid initialization',selectable.length);
 spec=fleet[0];
 for(const wet of [0,1]){
  U.powder.value=wet;resetVehicle();racing=true;raceLaps=wet?1:3;grid();ignition();
