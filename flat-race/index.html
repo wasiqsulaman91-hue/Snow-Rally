@@ -63,7 +63,7 @@ section small{color:var(--accent)}
 <div id="garage"><div id="panel">
 <div class="tag"><svg width="41" height="22" viewBox="0 0 41 22" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 20L14 4l5 7 6-8 14 17H2ZM12 20l7-9 7 9"/></svg>Alpine circuit</div>
 <h1 class="homeOnly">ALPINE <br><span>RALLY</span></h1><h1 class="pauseOnly">PAUSE</h1>
-<div class="homeOnly"><h3>Road surface</h3><div class="pair"><button id="snow">Wet asphalt</button><button id="dry">Clear asphalt</button></div><label><input id="sport" type="checkbox"> Sport handling · dry performance tires</label></div>
+<div class="homeOnly"><h3>Road surface</h3><div class="pair"><button id="snow">Wet asphalt</button><button id="dry">Clear asphalt</button></div><label><input id="sport" type="checkbox" checked> Sport handling · dry performance tires</label></div>
 <div class="mode"><label>Time of day<select id="timeOfDay" aria-label="Time of day"><option selected value="day">Morning</option><option value="evening">Evening</option><option value="night">Night</option></select></label><label>Graphics<select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label></div>
 <button id="play" disabled>LOADING</button>
 <div class="pauseOnly"><div class="pair" style="margin-bottom:12px"><button id="restart">Restart</button><button id="home">Main menu</button></div></div>
@@ -972,7 +972,7 @@ function nearby(x,z,visit){
     if(bucket)for(const o of bucket)if(o.group.visible)visit(o);
   }
 }
-let sport=false;
+let sport=true; // Unchecked selects realistic road tyres.
 // Opposed pistons, total area on one pad in m². Effective friction radius in m.
 const discs=[{diameter:.4,area:.00295,arm:.162,kg:10},{diameter:.37,area:.00165,arm:.148,kg:8}];
 function ignition(){
@@ -1118,7 +1118,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
   // grip. Include the front slip needed to develop cornering force.
   const rawTurn=turn;
   b.button=T.MathUtils.damp(b.button,turn,turn?25:14,h);
-  if(turn)turn=Math.sign(turn)*Math.min(Math.abs(turn),Math.abs(b.button));
+  if(turn)turn=mix(Math.sign(turn)*Math.min(Math.abs(turn),Math.abs(b.button)),turn,fade(14.5,17.6,Math.abs(forward)));
   const lock=44*Math.PI/180, pace=Math.abs(forward);
   const v2=Math.max(1,forward*forward);
   const cornerLimit=Math.atan(wheelbase*b.grip*9.81*(1.04+.28*fade(5.5,10,pace))/v2)+b.grip*0.008;
@@ -1127,7 +1127,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
   const limit=mix(lock,Math.min(lock,cornerLimit+counter),fade(2.5,5.5,pace));
   const range=Math.max(limit,.44*(1-fade(12,18,pace)));
   const requested=Math.min(limit,Math.abs(turn)*range);
-  const response=turn===0?.08:mix(.05,.04,fade(3,5,pace));
+  const response=turn===0?.08:mix(mix(.05,.04,fade(3,5,pace)),.045,fade(14.5,17.6,pace));
   // Follow the front contact's rolling direction as the chassis starts to turn.
   // Over-locking at turn-in scrubs speed without generating more lateral force.
   const rollingAngle=Math.atan2(Math.sign(forward)*(side+b.rate*wheelbase*.5),Math.max(1,pace));
@@ -1138,25 +1138,36 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
   // At speed use a single rack command. Feed forward the rolling angle for
   // the requested lateral acceleration, then correct only through front steer.
   // Smooth driver envelope. Limit front scrub using measured yaw and rear slip.
-  const command=lock;
   const g=Math.max(.15,b.grip)*9.81;
-  const usage=b.rate*forward*Math.sign(turn)/g;
-  // Keep some rear grip in reserve for recovery out of long slippery bends.
-  const rearSlip=Math.abs((wheels[1].slip+wheels[3].slip)*.5);
-  const reserve=(.198+.065*fade(1.2,1.38,b.grip)+.065*fade(30,45,pace)+.125*(1-fade(.5,1,b.grip))+.2*(1-fade(.16,.5,b.grip)))
-    *fade(.025,.063,rearSlip/Math.max(.15,b.grip));
-  const desired=(1.12-.085*fade(46,72,pace)-.055*fade(54,65,pace)-reserve-(.15+.28*fade(41,58,pace))*b.service)*Math.abs(turn);
-  // Local +side and positive yaw point right. Only tire moments steer the chassis.
-  const curvature=Math.min(Math.tan(lock)/wheelbase,desired*g/v2);
-  b.requested=fast>0?Math.sign(turn)*curvature:Math.tan(low)/wheelbase;
-  b.targetYaw=forward*b.requested;
-  // Invert the tire curve for front minus rear slip at the requested force.
+  // Aim for the usable lateral force, allowing for rear drive and braking.
+  // Estimate the loaded tyre's slip from the inverse of the contact law.
+  const normal=!hand&&!b.sliding&&!b.powerSlide&&b.assist<.01;
+  const frontC=sport&&normal?mix(141000,170000,fast*fade(1.2,1.5,b.grip)):141000, rearC=205000;
   const loadScale=mass*g*.25;
-  const feed=Math.atan(wheelbase*curvature)+.004*desired*b.grip+loadScale*Math.atanh(Math.min(.95,desired))*(1/141000-1/205000);
-  const error=desired-usage;
-  const biteLimit=Math.atan(wheelbase*g/v2)+4.4*loadScale/141000;
-  const high=Math.sign(turn)*clamp(feed+error*b.grip*.13+counter,0,
-    Math.min(command,biteLimit+counter)*Math.min(1,4*Math.abs(turn)));
+  const transferLoss=Math.abs(b.ax)*1.08/(wheelbase*9.81);
+  const fraction=Math.min(mix(.83,.96,fade(.83,1.2,b.grip))*(1-transferLoss),.96-.30*b.service);
+  const desired=fraction*Math.abs(turn);
+  const curvature=Math.min(Math.tan(lock)/wheelbase,desired*g/v2);
+  b.requested=mix(Math.tan(low)/wheelbase,Math.sign(turn)*curvature,fast);
+  b.targetYaw=forward*b.requested;
+  const geometric=Math.atan(wheelbase*curvature);
+  const slipDemand=loadScale*Math.atanh(desired);
+  const feed=geometric+slipDemand*(1/frontC-1/rearC);
+  const usage=b.rate*forward*Math.sign(turn)/g;
+  const feedback=clamp((desired-usage)*.14*b.grip,-.06,.09);
+  // A saturating rear axle needs less front force even before yaw runs away.
+  const rearSlip=Math.abs((wheels[1].slip+wheels[3].slip)*.5);
+  const rearLimit=loadScale*Math.atanh(.93)*1.36/rearC;
+  const reserve=clamp((rearSlip-rearLimit)*3,0,.35);
+  const slipCeiling=loadScale*Math.atanh(Math.max(0,desired-reserve))*1.36/frontC;
+  const driftRack=Math.min(Math.atan(wheelbase*g/v2)+4.4*loadScale/141000,
+    Math.atan(wheelbase*1.12*g/v2)+.13*b.grip*(1.12-usage)+.004*b.grip+
+    loadScale*Math.atanh(.95)*(1/141000-1/205000));
+  // A loaded rear axle can keep yawing when the rack centres. Unwind
+  // residual slip through the front contact only, fading out near neutral.
+  const recovery=clamp(rollingAngle,-.07,.07)*fade(.025,.075,rearSlip);
+  const high=!turn&&normal?recovery:Math.sign(turn)*(normal?clamp(Math.min(feed+feedback,Math.sign(turn)*rollingAngle+slipCeiling)+counter,-.08,lock)
+    :clamp(driftRack+counter,0,lock)*Math.abs(turn));
   b.input=rawTurn;b.target=mix(low,high,fast);
   // Preview signed tangent change along the same centerline used by tire contacts.
   if(b.look--<=0){
@@ -1229,10 +1240,15 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
   const oldRate=b.rate,oldX=b.vx,oldZ=b.vz;
   meterNitro(b,h,shift,throttle,brake||forward<-.035,hand);
   const torque=transmission(b,h,throttle,brake,hand,forward);
+  // Reserve rear grip for cornering. Bypass on deliberate slides.
+  const driveShare=Math.sqrt(Math.max(0,1-desired*desired));
+  const rearLoad=mass*(4.905+b.ax*.54/wheelbase);
+  const axleLimit=rearLoad*b.grip*driveShare*radius;
+  const delivered=normal&&torque>0?mix(torque,Math.min(torque,axleLimit),fast):torque;
   // Limited-slip differential transfers torque from the spinning inside
   // wheel to its loaded partner. The two coupling torques cancel.
   const bias=b.powerSlide?clamp(9*(wheels[1].omega-wheels[3].omega),-.4*torque,.4*torque):0;
-  b.axleNm=torque;b.frontFy=b.rearFy=b.util=0;
+  b.axleNm=delivered;b.frontFy=b.rearFy=b.util=0;
   b.impact*=Math.exp(-h*22);
   let fx=-.48*forward*Math.abs(forward),fy=-.8*side*Math.abs(side),moment=0;
   // Resolve gravity along the grade in the car frame.
@@ -1259,7 +1275,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
     const edge=Math.abs(c.s),grass=edge>7.6,verge=edge>6;
     w.surface=grass?'grass':verge?(edge>6.85?'dirt':'gravel'):'asphalt';
     const shoulder=grass?mix(.54,.31,wet):mix(edge>6.85?.56:.65,.46,wet);
-    const targetMu=mix(mix(sport?1.38:1.2,.72,wet),shoulder,fade(5.95,6.22,edge));
+    const targetMu=mix(mix(sport&&!(hand||b.hold>0||b.powerSlide||b.assist>.01)?mix(1.50,1.20,fade(0,.83,wet)):1.2,.72,wet),shoulder,fade(5.95,6.22,edge));
     const mu=T.MathUtils.damp(w.mu??targetMu,targetMu,24,h);
     const radius=w.radius;
     gripSum+=mu;
@@ -1291,7 +1307,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
     if(!b.service||park>.08||Math.abs(along)<1.5)w.modulator=1;
     else w.modulator=clamp(w.modulator+h*clamp(error*140,-18,3),.23,1);
     const reserve=(rearWheel?.89:.91)-Math.max(cornering,fade(.06,.53,Math.abs(b.ay)/g),Math.abs(turn)*fade(12,26,pace))*(rearWheel?.64:.27);
-    const absLimit=grip*radius*reserve;
+    const absLimit=Math.min(grip,load*1.2)*radius*reserve;
     const regulated=Math.min(demandNm,absLimit)*w.modulator;
     // Limit service impulse to the contact momentum left in this step.
     const serviceNm=Math.min(regulated,Math.abs(along)*(mass*radius*.25+wheelI/radius)/h);
@@ -1300,7 +1316,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
     w.temperature+=h*(heat-(24+2.5*pace)*(w.temperature-20))/(rotor.kg*490);
     if(regulated<demandNm-.1&&Math.abs(along)>1&&park<.1)b.abs=true;
     const handTorque=park*3250;
-    let omega=w.omega+(rearWheel?torque*.5+w.side*bias:0)*h/wheelI;
+    let omega=w.omega+(rearWheel?delivered*.5+w.side*bias:0)*h/wheelI;
     const impulse=handTorque*h/wheelI;
     const used=clamp(omega,-impulse,impulse);omega-=used;
     // Solve the caliper and road reaction together, including at walking pace.
@@ -1309,7 +1325,7 @@ function physics(h,throttle,brake,turn,hand=false,shift=false){
     w.slip=slip;w.mu=mu;w.load=load;
     // Strong initial bite at parking speeds, with more rear reserve at speed.
     // Build lateral force at lower slip on fast bends. Preserve the handbrake curve.
-    const running=mix(rearWheel?76000:54000,rearWheel?205000:141000,fade(9,17,pace)*(1-b.lock));
+    const running=mix(rearWheel?76000:54000,rearWheel?rearC:frontC,fade(9,17,pace)*(1-b.lock));
     const stiffness=mix(rearWheel?83000:95000,running,fade(3,9,pace))
       *Math.sqrt(Math.max(.1,load/4390));
     // Locked wheels oppose the velocity at the contact. A rolling tyre builds
